@@ -1,7 +1,7 @@
 # BuildCache
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange)](rust-toolchain.toml)
+[![Rust 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange)](Cargo.toml)
 
 A single-node remote build cache written in Rust. A build step's declared
 inputs are hashed into an action key; the server maps that key to an
@@ -10,7 +10,8 @@ content-addressed storage. Every byte is hashed on the way in and verified
 on the way out, so a damaged or missing entry costs a rebuild, never a wrong
 output.
 
-**Status: prerelease, not yet tagged.** Tested on Windows 11 only. See
+**Status: v0.1.0, the first tagged version.** Tested on Windows 11 only;
+Linux, a Jenkins controller and the container image have not been run. See
 [PROJECT_STATUS.md](PROJECT_STATUS.md) for what is implemented, tested and
 verified.
 

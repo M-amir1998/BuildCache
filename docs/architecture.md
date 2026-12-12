@@ -59,18 +59,7 @@ after a hit.
 
 ## Blob lifecycle
 
-```mermaid
-stateDiagram-v2
-    [*] --> Staged: PUT admitted, space reserved
-    Staged --> [*]: length or SHA-256 mismatch, cancel, crash
-    Staged --> Ready: fsync, no-clobber rename, row committed
-    Ready --> Ready: read (pinned), duplicate upload (stored copy re-hashed)
-    Ready --> Deleting: GC marks it (unreferenced, past grace, not pinned)
-    Deleting --> Ready: same bytes uploaded again before deletion
-    Deleting --> [*]: unlinked under its stripe, row deleted
-    Ready --> Quarantined: scrub or verify finds corrupt bytes
-    Quarantined --> [*]: row and referencing actions deleted
-```
+![Blob lifecycle: an admitted upload is Staged (temp file, hashed); a mismatch, cancel or crash removes it. After fsync, a no-clobber rename and the row commit it is Ready and served; reads pin it and a duplicate upload re-hashes the stored copy. GC moves an unreferenced, unpinned blob past its grace period to Deleting; the same bytes uploaded again bring it back to Ready, otherwise the file is unlinked under its stripe and the row deleted. Scrub or verify moves corrupt bytes to Quarantined, and the row and its actions are deleted.](assets/lifecycle.svg)
 
 A crash in any state is resolved at the next open: staged files are deleted,
 marked deletions finish, and after an unclean shutdown a full reconcile

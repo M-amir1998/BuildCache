@@ -10,7 +10,7 @@
       "source": "scripts/draw_diagrams.py",
       "data": null,
       "seed": null,
-      "sha256": "e9fa9c57372d16b92de9436fa9ea5a3253ea4c38d1336923bbb2a7cff21b8649"
+      "sha256": "04ec86fd48b72c0f818b0591df6340f4bc0c033b4c5d135ff229bd5557260730"
     },
     {
       "file": "architecture.svg",
@@ -20,7 +20,7 @@
       "source": "scripts/draw_diagrams.py",
       "data": null,
       "seed": null,
-      "sha256": "0807ca771c08ca38ef2f398d8c2f5e1ac296221abaaf4637d84e23248c962262"
+      "sha256": "5fae50e8f3757f17e516acba4a03d0a69c5e29d3907b5069a36921114d74d3d1"
     },
     {
       "file": "sequence.svg",
@@ -30,7 +30,17 @@
       "source": "scripts/draw_diagrams.py",
       "data": null,
       "seed": null,
-      "sha256": "28c3c275b2cbbfd97cb6e2e127ae00dac90a0f76e452d8bfc28fafdc739c973a"
+      "sha256": "5226ab9d34918db843284e0f2b3b9acf847008363c31384b4e84835968094cf1"
+    },
+    {
+      "file": "lifecycle.svg",
+      "kind": "diagram",
+      "shows": "Blob lifecycle and garbage collection: staged, ready, deleting, quarantined",
+      "command": "python scripts/draw_diagrams.py",
+      "source": "scripts/draw_diagrams.py",
+      "data": null,
+      "seed": null,
+      "sha256": "dbe869154e826a05a87a2070bd014eaf22a933019eb320b8d24180f79955642a"
     },
     {
       "file": "bench-build.svg",

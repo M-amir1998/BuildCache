@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 396" width="1000" height="396" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="title">Blob lifecycle and garbage collection</title>
+<desc id="desc">An admitted upload is staged in a temporary file and hashed as it arrives. A length or hash mismatch, a cancel or a crash removes it. After fsync, a no-clobber rename and the row commit it is Ready and served; reads pin it and a duplicate upload re-hashes the stored copy. GC marks a Ready blob for deletion only if no manifest references it, it is past its grace period and not pinned; the same bytes uploaded again before deletion bring it back to Ready, otherwise the file is unlinked under its stripe and the row deleted. Scrub or verify moves a corrupt blob to quarantine, and its row and referencing actions are deleted. A crash in any state is resolved at the next open.</desc>
+<style>
+.bg { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+.card { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+.inner { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.25; }
+.key { fill: #f6f8fa; stroke: #1f6fd1; stroke-width: 2; }
+.hit { fill: #f6f8fa; stroke: #0b8a68; stroke-width: 2; }
+.miss { fill: #fff7f2; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 7 4; }
+.zone { fill: none; stroke: #8c959f; stroke-width: 1.25; stroke-dasharray: 7 5; }
+.frame-hit { fill: none; stroke: #0b8a68; stroke-width: 1.5; }
+.frame-miss { fill: none; stroke: #d65a14; stroke-width: 1.5; }
+.tab { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+.h { fill: #191919; font-size: 17px; font-weight: 600; }
+.h2 { fill: #191919; font-size: 15px; font-weight: 600; }
+.b { fill: #57606a; font-size: 14px; }
+.l { fill: #191919; font-size: 13px; }
+.s { fill: #57606a; font-size: 13px; }
+.m { fill: #57606a; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; font-size: 12.5px; }
+.ln { fill: none; stroke: #57606a; stroke-width: 1.5; }
+.ln-dash { fill: none; stroke: #57606a; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ln-hit { fill: none; stroke: #0b8a68; stroke-width: 2.5; }
+.ln-miss { fill: none; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 6 4; }
+.life { fill: none; stroke: #afb8c1; stroke-width: 1.25; stroke-dasharray: 3 4; }
+.ah-n { fill: #57606a; }
+.ah-hit { fill: #0b8a68; }
+.ah-miss { fill: #d65a14; }
+.dot { fill: #57606a; }
+.ring { fill: none; stroke: #57606a; stroke-width: 1.5; }
+@media (prefers-color-scheme: dark) {
+  .bg { fill: #0d1117; stroke: #30363d; }
+  .card, .key, .hit, .tab { fill: #161b22; }
+  .card, .tab { stroke: #3d444d; }
+  .inner { fill: #0d1117; stroke: #3d444d; }
+  .key { stroke: #58a6ff; }
+  .hit, .frame-hit, .ln-hit { stroke: #3fcf9e; }
+  .miss { fill: #21160f; stroke: #ff9357; }
+  .frame-miss, .ln-miss { stroke: #ff9357; }
+  .zone { stroke: #6e7681; }
+  .h, .h2, .l { fill: #e6edf3; }
+  .b, .s, .m { fill: #9198a1; }
+  .ln, .ln-dash { stroke: #9198a1; }
+  .life { stroke: #484f58; }
+  .ah-n { fill: #9198a1; }
+  .ah-hit { fill: #3fcf9e; }
+  .ah-miss { fill: #ff9357; }
+  .dot { fill: #9198a1; }
+  .ring { stroke: #9198a1; }
+}
+</style>
+<defs><marker id="ah-n" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-n"/></marker><marker id="ah-hit" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-hit"/></marker><marker id="ah-miss" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-miss"/></marker></defs>
+<rect x="0.5" y="0.5" width="999" height="395" rx="12" class="bg"/>
+<rect x="100" y="100" width="150" height="60" rx="12" class="card"/>
+<text x="175" y="126" class="h2" text-anchor="middle">Staged</text>
+<text x="175" y="146" class="s" text-anchor="middle">temp file, hashed</text>
+<rect x="430" y="100" width="150" height="60" rx="12" class="hit"/>
+<text x="505" y="126" class="h2" text-anchor="middle">Ready</text>
+<text x="505" y="146" class="s" text-anchor="middle">file + row, served</text>
+<rect x="760" y="100" width="150" height="60" rx="12" class="card"/>
+<text x="835" y="126" class="h2" text-anchor="middle">Deleting</text>
+<text x="835" y="146" class="s" text-anchor="middle">marked by GC</text>
+<rect x="430" y="260" width="150" height="60" rx="12" class="card"/>
+<text x="505" y="286" class="h2" text-anchor="middle">Quarantined</text>
+<text x="505" y="306" class="s" text-anchor="middle">moved aside</text>
+<circle cx="48" cy="130" r="8" class="dot"/>
+<path d="M56 130 L98 130" class="ln" marker-end="url(#ah-n)"/>
+<text x="48" y="162" class="s" text-anchor="middle">upload</text>
+<text x="48" y="180" class="s" text-anchor="middle">admitted</text>
+<path d="M250 130 L428 130" class="ln" marker-end="url(#ah-n)"/>
+<text x="340" y="104" class="s" text-anchor="middle">fsync, no-clobber</text>
+<text x="340" y="121" class="s" text-anchor="middle">rename, row commit</text>
+<path d="M175 160 L175 277" class="ln-dash" marker-end="url(#ah-n)"/>
+<circle cx="175" cy="290" r="11" class="ring"/>
+<circle cx="175" cy="290" r="6" class="dot"/>
+<text x="187" y="206" class="s">length or hash mismatch,</text>
+<text x="187" y="223" class="s">cancel, crash</text>
+<path d="M469 100 C 469 50, 541 50, 541 98" class="ln" marker-end="url(#ah-n)"/>
+<text x="505" y="50" class="s" text-anchor="middle">read (pinned) · duplicate upload (stored copy re-hashed)</text>
+<path d="M580 144 L758 144" class="ln" marker-end="url(#ah-n)"/>
+<text x="670" y="168" class="s" text-anchor="middle">GC: unreferenced, past</text>
+<text x="670" y="185" class="s" text-anchor="middle">grace, not pinned</text>
+<path d="M760 116 L582 116" class="ln-dash" marker-end="url(#ah-n)"/>
+<text x="670" y="106" class="s" text-anchor="middle">same bytes uploaded again</text>
+<path d="M835 160 L835 277" class="ln" marker-end="url(#ah-n)"/>
+<circle cx="835" cy="290" r="11" class="ring"/>
+<circle cx="835" cy="290" r="6" class="dot"/>
+<text x="847" y="206" class="s">file unlinked under</text>
+<text x="847" y="223" class="s">its stripe, row deleted</text>
+<path d="M505 160 L505 258" class="ln-dash" marker-end="url(#ah-n)"/>
+<text x="493" y="206" class="s" text-anchor="end">scrub or verify</text>
+<text x="493" y="223" class="s" text-anchor="end">finds bad bytes</text>
+<path d="M430 290 L342 290" class="ln" marker-end="url(#ah-n)"/>
+<circle cx="330" cy="290" r="11" class="ring"/>
+<circle cx="330" cy="290" r="6" class="dot"/>
+<text x="380" y="324" class="s" text-anchor="middle">row and its</text>
+<text x="380" y="341" class="s" text-anchor="middle">actions deleted</text>
+<text x="500" y="372" class="s" text-anchor="middle">A crash in any state is resolved at the next open: staged files are deleted, marked deletions finish.</text>
+</svg>

@@ -27,6 +27,8 @@
 .ah-n { fill: #57606a; }
 .ah-hit { fill: #0b8a68; }
 .ah-miss { fill: #d65a14; }
+.dot { fill: #57606a; }
+.ring { fill: none; stroke: #57606a; stroke-width: 1.5; }
 @media (prefers-color-scheme: dark) {
   .bg { fill: #0d1117; stroke: #30363d; }
   .card, .key, .hit, .tab { fill: #161b22; }
@@ -44,6 +46,8 @@
   .ah-n { fill: #9198a1; }
   .ah-hit { fill: #3fcf9e; }
   .ah-miss { fill: #ff9357; }
+  .dot { fill: #9198a1; }
+  .ring { stroke: #9198a1; }
 }
 </style>
 <defs><marker id="ah-n" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-n"/></marker><marker id="ah-hit" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-hit"/></marker><marker id="ah-miss" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-miss"/></marker></defs>

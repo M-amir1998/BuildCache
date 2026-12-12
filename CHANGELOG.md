@@ -1,8 +1,27 @@
 # Changelog
 
-All notable changes are recorded here. The project has not published a release yet.
+All notable changes are recorded here. Before 1.0, the protocol and the storage format may change between minor versions; storage changes ship with a schema migration.
 
 ## Unreleased
+
+Nothing yet.
+
+## 0.1.0 — 2026-12-12
+
+First tagged version: a single-node remote build cache with a verified client, a cache-aware build runner, safe GC and quotas, crash recovery, metrics, benchmarks, local CI and documentation.
+
+### Verified before tagging (Windows 11, Rust 1.95.0)
+
+- `bash scripts/ci.sh`: every default step (toolchain, parity, fmt, clippy, unit-tests, integration-tests, release, secret-scan, audit, demo, bench-smoke) passed; 122 tests, 0 failures. The audit step was skipped because cargo-deny is not installed.
+- `powershell -File scripts/ci.ps1`: the same steps, 122 tests, 0 failures.
+- `git clone https://github.com/M-amir1998/BuildCache.git` at `63ade65` (later commits before the tag change only documentation and the diagram script), then the README quickstart exactly as written in the clone: `cargo build -p cache-cli` from an empty target directory (2 min 40 s), `buildcache serve --config configs/server.example.toml`, and `buildcache --server http://127.0.0.1:8080 run --config examples/fixture/buildcache.toml` twice: `miss` (`published: created`), then `hit` with the same key and the outputs verified. In the clone, `bash scripts/ci.sh toolchain parity secret-scan` passed and every graphic matched its SHA-256 in docs/assets/manifest.json.
+- `cargo install --path crates/cache-cli --locked` into a scratch directory: `buildcache --version` printed `buildcache 0.1.0`; `buildcache doctor` passed.
+
+### Not run
+
+The Jenkinsfile (no controller), the Dockerfile and compose.yaml (no Docker daemon), the cargo-deny policy (tool not installed), any Linux build, and power-loss durability. See PROJECT_STATUS.md.
+
+### Added
 
 - Cargo workspace with `cache-core`, `cache-storage`, `cache-server`, `cache-client` and `cache-cli` crates.
 - Local CI scripts (`scripts/ci.sh`, `scripts/ci.ps1`) and a pattern-based secret scan.
@@ -30,4 +49,4 @@ All notable changes are recorded here. The project has not published a release y
 - Tests validate the shipped server configurations; shell scripts are tracked as executable.
 - README rewritten as a landing page: hero diagram, quickstart, measured demo, feature status, guarantees and limitations, benchmark charts, trust model, CI, references.
 - New documents: architecture (components, hit and miss paths, blob lifecycle, lock order, trust boundaries, roadmap), security model and SECURITY.md, operations runbook, eight architecture decision records, interview guide, CONTRIBUTING.md.
-- `scripts/draw_diagrams.py` generates the hero, architecture and sequence diagrams (light and dark aware); docs/assets/manifest.json records the command, data, seed and hash of every graphic.
+- `scripts/draw_diagrams.py` generates the hero, architecture, sequence and blob lifecycle diagrams (light and dark aware); docs/assets/manifest.json records the command, data, seed and hash of every graphic.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the README and architecture diagrams as deterministic SVG.
 
-Writes docs/assets/hero.svg, architecture.svg and sequence.svg. The diagrams
+Writes docs/assets/hero.svg, architecture.svg, sequence.svg and lifecycle.svg. The diagrams
 describe the design; they contain no measured data. Each file carries its
 own light and dark palette (a prefers-color-scheme media query) on an opaque
 background, so it stays legible on either page theme.
@@ -48,6 +48,8 @@ STYLE = f"""
 .ah-n {{ fill: #57606a; }}
 .ah-hit {{ fill: #0b8a68; }}
 .ah-miss {{ fill: #d65a14; }}
+.dot {{ fill: #57606a; }}
+.ring {{ fill: none; stroke: #57606a; stroke-width: 1.5; }}
 @media (prefers-color-scheme: dark) {{
   .bg {{ fill: #0d1117; stroke: #30363d; }}
   .card, .key, .hit, .tab {{ fill: #161b22; }}
@@ -65,6 +67,8 @@ STYLE = f"""
   .ah-n {{ fill: #9198a1; }}
   .ah-hit {{ fill: #3fcf9e; }}
   .ah-miss {{ fill: #ff9357; }}
+  .dot {{ fill: #9198a1; }}
+  .ring {{ stroke: #9198a1; }}
 }}
 """
 
@@ -100,6 +104,18 @@ class Svg:
         d = " ".join(("M" if i == 0 else "L") + f"{fmt(x)} {fmt(y)}" for i, (x, y) in enumerate(pts))
         m = (f' marker-end="url(#{head})"' if head else "") + (f' marker-start="url(#{tail})"' if tail else "")
         self.items.append(f'<path d="{d}" class="{cls}"{m}/>')
+
+    def curve(self, d, cls, head=None):
+        m = f' marker-end="url(#{head})"' if head else ""
+        self.items.append(f'<path d="{d}" class="{cls}"{m}/>')
+
+    def circle(self, x, y, r, cls):
+        self.items.append(f'<circle cx="{fmt(x)}" cy="{fmt(y)}" r="{fmt(r)}" class="{cls}"/>')
+
+    def end(self, x, y):
+        """A terminal state: a ring around a dot."""
+        self.circle(x, y, 11, "ring")
+        self.circle(x, y, 6, "dot")
 
     def card(self, x, y, w, h, cls, title, lines, mono=None):
         """A box with a centred title, optional monospace tag and body lines."""
@@ -320,9 +336,86 @@ def sequence():
     return s
 
 
+def lifecycle():
+    s = Svg(
+        1000,
+        396,
+        "Blob lifecycle and garbage collection",
+        "An admitted upload is staged in a temporary file and hashed as it arrives. A length or "
+        "hash mismatch, a cancel or a crash removes it. After fsync, a no-clobber rename and the "
+        "row commit it is Ready and served; reads pin it and a duplicate upload re-hashes the "
+        "stored copy. GC marks a Ready blob for deletion only if no manifest references it, it is "
+        "past its grace period and not pinned; the same bytes uploaded again before deletion bring "
+        "it back to Ready, otherwise the file is unlinked under its stripe and the row deleted. "
+        "Scrub or verify moves a corrupt blob to quarantine, and its row and referencing actions "
+        "are deleted. A crash in any state is resolved at the next open.",
+    )
+    bw, bh, by = 150, 60, 100
+    mid = by + bh / 2
+
+    def state(cx, cy, cls, name, desc):
+        s.rect(cx - bw / 2, cy - bh / 2, bw, bh, cls, rx=12)
+        s.text(cx, cy - 4, name, "h2", "middle")
+        s.text(cx, cy + 16, desc, "s", "middle")
+
+    staged, ready, deleting = 175, 505, 835
+    state(staged, mid, "card", "Staged", "temp file, hashed")
+    state(ready, mid, "hit", "Ready", "file + row, served")
+    state(deleting, mid, "card", "Deleting", "marked by GC")
+    qy = 290
+    state(ready, qy, "card", "Quarantined", "moved aside")
+
+    # Start.
+    s.circle(48, mid, 8, "dot")
+    s.path([(56, mid), (staged - bw / 2 - 2, mid)], "ln", "ah-n")
+    s.text(48, mid + 32, "upload", "s", "middle")
+    s.text(48, mid + 50, "admitted", "s", "middle")
+
+    # Staged -> Ready.
+    s.path([(staged + bw / 2, mid), (ready - bw / 2 - 2, mid)], "ln", "ah-n")
+    s.text((staged + ready) / 2, mid - 26, "fsync, no-clobber", "s", "middle")
+    s.text((staged + ready) / 2, mid - 9, "rename, row commit", "s", "middle")
+
+    # Staged -> removed.
+    s.path([(staged, by + bh), (staged, qy - 13)], "ln-dash", "ah-n")
+    s.end(staged, qy)
+    s.text(staged + 12, 206, "length or hash mismatch,", "s")
+    s.text(staged + 12, 223, "cancel, crash", "s")
+
+    # Ready self-loop.
+    s.curve(f"M{ready - 36} {by} C {ready - 36} {by - 50}, {ready + 36} {by - 50}, {ready + 36} {by - 2}", "ln", "ah-n")
+    s.text(ready, by - 50, "read (pinned) · duplicate upload (stored copy re-hashed)", "s", "middle")
+
+    # Ready <-> Deleting.
+    a, b = ready + bw / 2, deleting - bw / 2
+    s.path([(a, mid + 14), (b - 2, mid + 14)], "ln", "ah-n")
+    s.text((a + b) / 2, mid + 38, "GC: unreferenced, past", "s", "middle")
+    s.text((a + b) / 2, mid + 55, "grace, not pinned", "s", "middle")
+    s.path([(b, mid - 14), (a + 2, mid - 14)], "ln-dash", "ah-n")
+    s.text((a + b) / 2, mid - 24, "same bytes uploaded again", "s", "middle")
+
+    # Deleting -> removed.
+    s.path([(deleting, by + bh), (deleting, qy - 13)], "ln", "ah-n")
+    s.end(deleting, qy)
+    s.text(deleting + 12, 206, "file unlinked under", "s")
+    s.text(deleting + 12, 223, "its stripe, row deleted", "s")
+
+    # Ready -> Quarantined -> removed.
+    s.path([(ready, by + bh), (ready, qy - bh / 2 - 2)], "ln-dash", "ah-n")
+    s.text(ready - 12, 206, "scrub or verify", "s", "end")
+    s.text(ready - 12, 223, "finds bad bytes", "s", "end")
+    s.path([(ready - bw / 2, qy), (342, qy)], "ln", "ah-n")
+    s.end(330, qy)
+    s.text(380, qy + 34, "row and its", "s", "middle")
+    s.text(380, qy + 51, "actions deleted", "s", "middle")
+
+    s.text(500, 372, "A crash in any state is resolved at the next open: staged files are deleted, marked deletions finish.", "s", "middle")
+    return s
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, build in (("hero", hero), ("architecture", architecture), ("sequence", sequence)):
+    for name, build in (("hero", hero), ("architecture", architecture), ("sequence", sequence), ("lifecycle", lifecycle)):
         path = OUT / f"{name}.svg"
         path.write_bytes(build().render().encode("utf-8"))
         print(f"wrote {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")

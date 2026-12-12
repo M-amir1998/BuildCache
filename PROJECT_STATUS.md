@@ -9,7 +9,7 @@ Status labels: **planned** (not started), **implemented** (code exists), **teste
 | OS | Windows 11 Pro (x86_64), native; no Linux/WSL distro available |
 | Toolchain | Rust 1.95.0 stable, `x86_64-pc-windows-msvc` |
 | CPU / RAM | Intel Core i5-1335U, 15.6 GB RAM (often < 2 GB free) |
-| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB. At milestone 11, after the release build: 20.4 GiB free, `target/` ≈ 2.5 GiB (release 383 MiB). At milestone 12: 20.07 GiB free before the full CI runs. At milestone 13: 19.88 GiB free (below the 20 GiB warning threshold) |
+| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB. At milestone 11, after the release build: 20.4 GiB free, `target/` ≈ 2.5 GiB (release 383 MiB). At milestone 12: 20.07 GiB free before the full CI runs. At milestone 13: 19.88 GiB free (below the 20 GiB warning threshold). At milestone 15: 19.64 GiB free after removing the fresh clone (its debug build took 441 MiB) |
 | Not available | WSL Linux distro, running Docker daemon, Jenkins controller, cargo-audit, cargo-deny, gitleaks |
 
 Only Windows is verified. Linux/POSIX code paths compile in principle but are **unverified**.
@@ -33,13 +33,35 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 11 | Benchmarks | verified remotely | cd61245, 259976e |
 | 11a | Benchmark baseline wording, CI smoke path | verified remotely | ca5534c |
 | 12 | Jenkins and local CI parity | verified remotely (local scripts run); Jenkinsfile, Docker and deny.toml supplied only | d475b12 |
-| 13 | Docs and visuals (P1) | tested (commands run, links resolved, renders checked) | (this commit) |
+| 13 | Docs and visuals (P1) | verified remotely | 63ade65 |
 | 14 | External cache adapter (optional, P2) | not started: skipped, see NEXT_STEPS | |
-| 15 | Release readiness | planned | |
+| 15 | Release readiness | tested; tag `v0.1.0` on this commit once pushed and verified | (this commit) |
 
 "Verified remotely" means `git ls-remote origin main` returned the same SHA as the local commit after the push.
 
 ## Last validation
+
+Milestone 15 (release readiness), on the tree that became the tagged commit; its Rust code is identical to `63ade65`:
+
+| Criterion | Evidence |
+|---|---|
+| Fresh clone builds CPU-only with the documented toolchain | `git clone` from GitHub at `63ade65` into an empty directory; `cargo build -p cache-cli` with an empty target directory succeeded in 2 min 40 s |
+| README quickstart works | in that clone, the three commands exactly as written: `miss` (`published: created`), then `hit` with the same key; the restored program's self-test passed |
+| Deterministic digests and action keys | `key_is_stable_and_known`, `input_order_does_not_matter_but_argv_order_does`, SHA-256 test vectors (cache-core) |
+| Blob upload and download, bounded transfers | `blob_put_head_get_and_errors`, `stalled_upload_hits_transfer_deadline_and_leaves_nothing`, `large_uploads_rejected_early_get_a_status_not_a_reset`, `overload_is_rejected_with_retry_after` |
+| Durable, complete publication; recovery | fault-injection crash tests at 8 points, `kill_during_upload_leaves_no_partial_blob`, `kill_during_download_keeps_acknowledged_data` |
+| Manifests reference existing, authorized blobs | `action_lifecycle_over_http` (422, 409), `actions_and_references_are_namespace_scoped`, `database_refuses_to_delete_referenced_blob_rows` |
+| Namespace separation by token | `token_scopes_are_enforced_per_namespace`, `read_only_token_reads_but_never_writes` |
+| Cold, warm, changed and unavailable builds | `scripts/demo.sh` (run by both CI scripts: miss, hit, miss, miss, hit, bypass) and `cold_warm_change_and_failure_paths`, `unavailable_cache_falls_back_unless_strict` |
+| Race-safe GC and quotas | `gc_races_with_uploads_publishes_and_reads`, `gc_collects_only_old_unreferenced_blobs`, the GC benchmark (0 rejected uploads, 0 missing blobs) |
+| Tests pass | `bash scripts/ci.sh` and `scripts/ci.ps1`, every default step: 122 passed, 0 failed in each (audit skipped: cargo-deny not installed) |
+| No leaked secrets | secret scan clean in the working tree and in the fresh clone |
+| Measured benchmarks | docs/benchmarks.md, from `buildcache-bench --reps 3` at `cd61245` |
+| Jenkins definition and local validation | Jenkinsfile stages call `scripts/ci.sh <step>`; the parity step passed in the working tree and in the clone. The Jenkinsfile itself has not run |
+| Install | `cargo install --path crates/cache-cli --locked` into a scratch prefix; `buildcache --version` printed `buildcache 0.1.0`, `doctor` passed |
+| Incremental history, remote verification | one commit per milestone; each push verified with `git ls-remote origin main` |
+
+Also checked: in the clone, every graphic matched the SHA-256 recorded in docs/assets/manifest.json (`.gitattributes` keeps them LF on Windows). The README was rendered on github.com in light and dark mode and displays correctly. On the architecture page, GitHub's mermaid renderer showed "Unable to render rich display" for the blob lifecycle diagram in a headless browser, so that diagram is now a generated SVG (docs/assets/lifecycle.svg) like the others.
 
 Milestone 13 working tree (documentation only; no Rust code changed):
 
@@ -48,7 +70,6 @@ Milestone 13 working tree (documentation only; no Rust code changed):
 - `scripts/draw_diagrams.py` (standard library only) writes hero.svg, architecture.svg and sequence.svg; running it and `scripts/plot_bench.py` again reproduced all six SVGs byte for byte. Hashes and commands are in docs/assets/manifest.json.
 - The diagrams were rendered with headless Microsoft Edge in light and in forced dark mode and inspected; all six graphics were rendered in a 358 px column to check that they scale to a phone-width layout (they do; diagram text is small there, and the alt text carries the content).
 - All relative links and heading anchors in the 28 Markdown files resolve (script check). The seven external references were fetched and their titles confirmed.
-- Not checked: rendering on github.com itself (it happens after the push).
 
 Milestone 12 working tree:
 
@@ -100,6 +121,8 @@ A truncated response body was classified as a non-retryable protocol error (now 
 20. The audit step skips with a visible message when cargo-deny is missing locally, and fails instead in Jenkins (`CI_REQUIRE_AUDIT=1`).
 21. Diagrams are generated by a standard-library Python script, each SVG carrying its own light and dark palette on an opaque background, so they read on either page theme without a `<picture>` element.
 22. The README carries only two static badges, both facts checked in the repository (MIT licence, Rust 1.95+); no build-status badge, since no Jenkins run exists.
+23. Milestone 14 (an adapter for Bazel or another REAPI client) was skipped: compatibility could not be tested without such a client, and an untested adapter would only be scaffolding.
+24. `v0.1.0` is tagged on the milestone 15 commit because every P0 and P1 criterion above has evidence; Jenkins, Docker, cargo-deny and Linux are reported as not run rather than counted.
 
 ## Blockers
 
