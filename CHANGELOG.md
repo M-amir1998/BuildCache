@@ -23,3 +23,8 @@ All notable changes are recorded here. The project has not published a release y
 - `verify` is admitted through the download slots.
 - `buildcache-bench`: reproducible benchmarks of the real client and server (transfers by size, duplicate uploads, action publish and lookup, a concurrency sweep, bounded saturation, GC under capacity pressure, and the fixture built with the cache disabled, cold and warm), 3 repetitions, compact JSON/CSV summary, deterministic SVG plots; results in docs/benchmarks.md.
 - Local CI scripts build the benchmark and run a quick smoke pass in their full mode.
+- `Jenkinsfile` (declarative; timeout, no concurrent builds, two cargo jobs) whose stages each run one step of `scripts/ci.sh`; optional container stage and a cache-enabled build through a remote BuildCache with the token bound from Jenkins credentials. Supplied, not run on a controller.
+- `scripts/ci.sh` and `scripts/ci.ps1` run named steps (`toolchain`, `parity`, `fmt`, `clippy`, `unit-tests`, `integration-tests`, `release`, `secret-scan`, `audit`, `demo`, `bench-smoke`, `docker`); a parity step checks them against the Jenkinsfile.
+- Multi-stage `Dockerfile` (non-root uid 10001, data volume, healthcheck, loopback-only default) and `compose.yaml` (token auth from Docker secrets, published on 127.0.0.1, read-only root filesystem). Supplied, not built.
+- `deny.toml` for cargo-deny with a licence list derived from the locked dependency tree. Supplied, not run.
+- Tests validate the shipped server configurations; shell scripts are tracked as executable.

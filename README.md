@@ -20,6 +20,7 @@ Run the second command twice: the first run compiles the fixture and uploads the
 
 - [Protocol](docs/protocol.md) · [CLI and `run` config](docs/cli.md) · [Cache keys and hermeticity](docs/cache-key.md) · [Storage and durability](docs/storage.md)
 - [Demo](docs/demo.md) · [Observability](docs/observability.md) · [Benchmarks](docs/benchmarks.md): a warm hit restores the example fixture's build in 85 ms; compiling it takes 445 ms (loopback, 3 repetitions)
+- [CI, Jenkins and containers](docs/ci.md): local CI scripts run every step; the Jenkinsfile, Dockerfile and compose file are supplied but not yet run
 
 ## License
 

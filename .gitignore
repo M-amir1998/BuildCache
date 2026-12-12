@@ -19,8 +19,10 @@
 /demo-work/
 /examples/fixture/out/
 /examples/fixture/.buildcache-*
+/ci-logs/
 
 # Secrets and local environment
+/deploy/docker/secrets/
 .env
 .env.*
 *.token

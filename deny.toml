@@ -1,0 +1,33 @@
+# cargo-deny configuration: security advisories, licences, bans and sources.
+#
+# Status: supplied, not run. cargo-deny is not installed on the development
+# machine; the Jenkins audit stage requires it (CI_REQUIRE_AUDIT=1).
+#   cargo install --locked cargo-deny && cargo deny check
+#
+# The licence allow-list was derived on 2026-12-12 from `cargo metadata
+# --locked` for x86_64 Windows and Linux: 171 third-party crates. Every one is
+# covered by these five licences, either alone or as one side of an
+# "A OR B" expression.
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "Zlib"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true        # workspace path dependencies
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

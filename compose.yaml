@@ -1,0 +1,48 @@
+# Single-node BuildCache with token auth, reachable from this host only.
+#
+# Status: supplied, not run (no Docker daemon was available); see docs/ci.md.
+#
+# Before the first start, create the two token files. They are git-ignored
+# and excluded from the build context; never commit them:
+#   mkdir -p deploy/docker/secrets
+#   openssl rand -hex 32 > deploy/docker/secrets/ci.token
+#   openssl rand -hex 32 > deploy/docker/secrets/admin.token
+# Compose mounts each file read-only at /run/secrets/<name>. The server runs
+# as uid 10001 and must be able to read them (on Linux: chown 10001 or a mode
+# that allows it).
+#
+#   docker compose up -d
+#   BUILDCACHE_TOKEN="$(cat deploy/docker/secrets/ci.token)" \
+#     buildcache --server http://127.0.0.1:8080 run --config examples/fixture/buildcache.toml
+
+services:
+  buildcache:
+    build: .
+    image: buildcache:local
+    command: ["serve", "--config", "/etc/buildcache/server.network.toml"]
+    ports:
+      - "127.0.0.1:8080:8080"      # loopback on the host; change deliberately
+    volumes:
+      - buildcache-data:/var/lib/buildcache
+    secrets:
+      - buildcache_ci_token
+      - buildcache_admin_token
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  buildcache-data:
+
+secrets:
+  buildcache_ci_token:
+    file: ./deploy/docker/secrets/ci.token
+  buildcache_admin_token:
+    file: ./deploy/docker/secrets/admin.token

@@ -1,0 +1,24 @@
+# Default configuration of the container image. Contains no secrets.
+# Listens on loopback inside the container only, so a plain `docker run`
+# exposes nothing; see server.network.toml for the networked configuration
+# that compose.yaml uses.
+
+listen = "127.0.0.1:8080"
+
+[storage]
+root = "/var/lib/buildcache"       # the image's volume
+capacity_bytes = 1073741824        # 1 GiB of unique physical blob bytes
+max_blob_bytes = 67108864          # 64 MiB per blob
+unreferenced_grace_secs = 900
+high_water = 0.90
+low_water = 0.75
+
+[auth]
+mode = "none"                      # loopback only
+
+[log]
+format = "json"
+
+[gc]
+interval_secs = 300
+scrub_interval_secs = 3600

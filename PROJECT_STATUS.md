@@ -9,7 +9,7 @@ Status labels: **planned** (not started), **implemented** (code exists), **teste
 | OS | Windows 11 Pro (x86_64), native; no Linux/WSL distro available |
 | Toolchain | Rust 1.95.0 stable, `x86_64-pc-windows-msvc` |
 | CPU / RAM | Intel Core i5-1335U, 15.6 GB RAM (often < 2 GB free) |
-| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB. At milestone 11, after the release build: 20.4 GiB free, `target/` ≈ 2.5 GiB (release 383 MiB) |
+| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB. At milestone 11, after the release build: 20.4 GiB free, `target/` ≈ 2.5 GiB (release 383 MiB). At milestone 12: 20.07 GiB free before the full CI runs |
 | Not available | WSL Linux distro, running Docker daemon, Jenkins controller, cargo-audit, cargo-deny, gitleaks |
 
 Only Windows is verified. Linux/POSIX code paths compile in principle but are **unverified**.
@@ -31,13 +31,22 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 10 | Observability | verified remotely | 939bf44 |
 | 10a | GC re-eviction and early-reject drain fixes | verified remotely | 8d39bdd |
 | 11 | Benchmarks | verified remotely | cd61245, 259976e |
-| 11a | Benchmark baseline wording, CI smoke path | tested | (this commit) |
-| 12 | Jenkins and local CI parity | planned | |
+| 11a | Benchmark baseline wording, CI smoke path | verified remotely | ca5534c |
+| 12 | Jenkins and local CI parity | tested (local scripts); Jenkinsfile, Docker and deny.toml supplied only | (this commit) |
 | 13 | Docs and visuals (P1) | planned | |
 
 "Verified remotely" means `git ls-remote origin main` returned the same SHA as the local commit after the push.
 
 ## Last validation
+
+Milestone 12 working tree:
+
+- `scripts/ci.sh` (Git Bash) ran every default step: toolchain, parity, fmt, clippy, unit-tests, integration-tests, release, secret-scan, audit (skipped: cargo-deny not installed), demo (all 6 scenarios), bench-smoke. Exit 0; 122 tests passed (119 plus 3 new shipped-config tests), so splitting the suite into unit and integration steps neither lost nor duplicated a test. Its first attempt failed at `fmt` on an unformatted new test file, as it should.
+- `scripts/ci.ps1` (Windows PowerShell 5.1) ran the same default steps: exit 0, 122 tests passed, demo run through Git Bash (all 6 scenarios), audit skipped with its message.
+- Parity check verified negatively: with an unknown step added to the Jenkinsfile, both scripts' `parity` step failed.
+- README quickstart run exactly as written, from a clean state, in Git Bash and in PowerShell: first run `miss` (compile and upload), second run `hit` (verified restore).
+- New tests validate configs/server.example.toml and both container configurations with the real loader; the networked one refuses to validate without its token files and accepts them with a trailing newline.
+- Not run, because the tool or service is absent: the Jenkinsfile (no controller), the Dockerfile and compose.yaml (Docker daemon stopped; compose.yaml parsed as YAML only), deny.toml (no cargo-deny; parsed as TOML only).
 
 Milestone 11 working tree:
 
@@ -75,7 +84,10 @@ A truncated response body was classified as a non-retryable protocol error (now 
 15. A full reconcile runs at startup only when the `OPEN` marker shows the previous process died with the store open, keeping normal startup bounded.
 16. Benchmarks run the client with retries disabled so that rejections are counted, and report the median and min–max of per-repetition percentiles rather than pooling samples across repetitions.
 17. The Windows CI script uses a PowerShell port of the secret scan instead of depending on which `bash` the PATH resolves to.
+18. Every Jenkins stage runs one step of `scripts/ci.sh`, so local runs and Jenkins share one command list; a `parity` step fails when they drift.
+19. The container image's default configuration listens on loopback inside the container; the networked configuration (all interfaces, token auth from Docker secrets) is opt-in through compose.yaml, which publishes on the host's loopback only.
+20. The audit step skips with a visible message when cargo-deny is missing locally, and fails instead in Jenkins (`CI_REQUIRE_AUDIT=1`).
 
 ## Blockers
 
-None. Warning: free disk is close to the 20 GiB threshold; avoid extra build trees.
+None blocking. Unavailable here, so supplied but not executed: a Jenkins controller, a running Docker daemon, cargo-deny. Warning: free disk is at the 20 GiB threshold (20.07 GiB); avoid extra build trees.

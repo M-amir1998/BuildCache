@@ -1,0 +1,43 @@
+# Networked configuration of the container image, used by compose.yaml.
+# It listens on all container interfaces and therefore requires token auth.
+# No secret is stored here or in the image: each token is read from a file
+# that Docker mounts under /run/secrets/ at run time.
+
+listen = "0.0.0.0:8080"
+
+[storage]
+root = "/var/lib/buildcache"       # the image's volume
+capacity_bytes = 1073741824        # 1 GiB of unique physical blob bytes
+max_blob_bytes = 67108864          # 64 MiB per blob
+unreferenced_grace_secs = 900
+high_water = 0.90
+low_water = 0.75
+
+[limits]
+max_concurrent_uploads = 32
+max_concurrent_downloads = 64
+queue_timeout_ms = 2000
+
+[auth]
+mode = "token"
+
+[[auth.tokens]]
+name = "ci"                        # trusted CI: read and write on main
+token_file = "/run/secrets/buildcache_ci_token"
+namespaces = ["main"]
+access = ["read", "write"]
+
+[[auth.tokens]]
+name = "ops"                       # stats, metrics, gc, scrub, reconcile
+token_file = "/run/secrets/buildcache_admin_token"
+admin = true
+
+[metrics]
+public = false                     # /metrics needs the admin token
+
+[log]
+format = "json"
+
+[gc]
+interval_secs = 300
+scrub_interval_secs = 3600

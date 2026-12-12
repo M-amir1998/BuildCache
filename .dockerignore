@@ -12,3 +12,5 @@ docs/assets
 *.token
 *.pem
 *.key
+ci-logs
+deploy/docker/secrets
