@@ -392,3 +392,243 @@ async fn access_times_are_flushed_in_batches() {
     assert_eq!(la, 2_000);
     assert_eq!(s.flush_access().await.unwrap(), 0);
 }
+
+// ---------------------------------------------------------------- actions
+
+use cache_core::{ActionKey, ActionResult, Hash, OutputFile, RelPath};
+
+pub(crate) fn key(n: u8) -> ActionKey {
+    ActionKey(Hash::of(&[n]))
+}
+
+pub(crate) fn manifest(files: &[(&str, &[u8])]) -> ActionResult {
+    ActionResult::new(
+        files
+            .iter()
+            .map(|(p, d)| OutputFile {
+                path: RelPath::new(p).unwrap(),
+                digest: Digest::of(d),
+                executable: false,
+            })
+            .collect(),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn action_requires_all_blobs_and_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let m = manifest(&[("out/a", b"aaa"), ("out/b", b"bbb")]);
+    put(&s, "main", b"aaa").await.unwrap();
+    let r = s.put_action(&ns("main"), key(1), m.clone()).await;
+    match r {
+        Err(StorageError::MissingBlobs(missing)) => assert_eq!(missing, vec![Digest::of(b"bbb")]),
+        other => panic!("expected missing blobs, got {other:?}"),
+    }
+    assert!(s.get_action(&ns("main"), key(1)).await.unwrap().is_none());
+
+    put(&s, "main", b"bbb").await.unwrap();
+    let (outcome, md) = s.put_action(&ns("main"), key(1), m.clone()).await.unwrap();
+    assert_eq!(outcome, PutOutcome::Created);
+    let e = s.get_action(&ns("main"), key(1)).await.unwrap().unwrap();
+    assert_eq!(e.manifest, m);
+    assert_eq!(e.manifest_digest, md);
+    assert_eq!(s.stats().await.unwrap().logical_bytes, 6);
+}
+
+#[tokio::test]
+async fn republish_is_idempotent_and_different_result_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    for d in [&b"v1"[..], b"v2"] {
+        put(&s, "main", d).await.unwrap();
+    }
+    let m1 = manifest(&[("out", b"v1")]);
+    let m2 = manifest(&[("out", b"v2")]);
+    let (_, d1) = s.put_action(&ns("main"), key(1), m1.clone()).await.unwrap();
+    let (again, _) = s.put_action(&ns("main"), key(1), m1.clone()).await.unwrap();
+    assert_eq!(again, PutOutcome::AlreadyPresent);
+    match s.put_action(&ns("main"), key(1), m2).await {
+        Err(StorageError::Conflict { existing }) => assert_eq!(existing, d1),
+        other => panic!("expected conflict, got {other:?}"),
+    }
+    assert_eq!(
+        s.get_action(&ns("main"), key(1))
+            .await
+            .unwrap()
+            .unwrap()
+            .manifest,
+        m1
+    );
+}
+
+#[tokio::test]
+async fn actions_and_references_are_namespace_scoped() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "a", b"data").await.unwrap();
+    let m = manifest(&[("out", b"data")]);
+    s.put_action(&ns("a"), key(1), m.clone()).await.unwrap();
+    assert!(s.get_action(&ns("b"), key(1)).await.unwrap().is_none());
+    // Knowing a digest stored in another namespace does not allow referencing it.
+    assert!(matches!(
+        s.put_action(&ns("b"), key(1), m).await,
+        Err(StorageError::MissingBlobs(_))
+    ));
+}
+
+#[tokio::test]
+async fn missing_blob_turns_hit_into_miss_and_allows_republish() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"out-bytes").await.unwrap();
+    let m = manifest(&[("out", b"out-bytes")]);
+    s.put_action(&ns("main"), key(7), m.clone()).await.unwrap();
+    let id = s.ns_id(&ns("main")).await.unwrap().unwrap();
+    fs::remove_file(s.inner.paths.blob(id, &Digest::of(b"out-bytes").hash)).unwrap();
+
+    assert!(s.get_action(&ns("main"), key(7)).await.unwrap().is_none());
+    assert_eq!(
+        s.stats().await.unwrap().actions,
+        0,
+        "broken entry is removed"
+    );
+    put(&s, "main", b"out-bytes").await.unwrap();
+    let (o, _) = s.put_action(&ns("main"), key(7), m).await.unwrap();
+    assert_eq!(o, PutOutcome::Created);
+    assert!(s.get_action(&ns("main"), key(7)).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn explicit_invalidation() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"x").await.unwrap();
+    put(&s, "main", b"y").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"x")]))
+        .await
+        .unwrap();
+    s.put_action(&ns("main"), key(2), manifest(&[("o", b"x")]))
+        .await
+        .unwrap();
+    assert!(s.invalidate_action(&ns("main"), key(1)).await.unwrap());
+    assert!(!s.invalidate_action(&ns("main"), key(1)).await.unwrap());
+    assert!(s.get_action(&ns("main"), key(1)).await.unwrap().is_none());
+    // After invalidation a different result may be published.
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"y")]))
+        .await
+        .unwrap();
+    assert_eq!(s.invalidate_namespace(&ns("main")).await.unwrap(), 2);
+    assert_eq!(s.stats().await.unwrap().actions, 0);
+    assert_eq!(s.stats().await.unwrap().blobs, 2, "blobs remain for GC");
+}
+
+#[tokio::test]
+async fn ttl_expiry_with_controlled_clock() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Arc::new(std::sync::atomic::AtomicI64::new(10_000));
+    let n2 = Arc::clone(&now);
+    let mut c = cfg(dir.path());
+    c.action_ttl_secs = Some(60);
+    let (s, _) = Store::open_with_clock(
+        c,
+        Arc::new(move || n2.load(std::sync::atomic::Ordering::SeqCst)),
+    )
+    .unwrap();
+    put(&s, "main", b"x").await.unwrap();
+    put(&s, "main", b"y").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"x")]))
+        .await
+        .unwrap();
+    now.store(10_059, std::sync::atomic::Ordering::SeqCst);
+    assert!(s.get_action(&ns("main"), key(1)).await.unwrap().is_some());
+    now.store(10_060, std::sync::atomic::Ordering::SeqCst);
+    assert!(s.get_action(&ns("main"), key(1)).await.unwrap().is_none());
+    // An expired entry may be replaced.
+    let (o, _) = s
+        .put_action(&ns("main"), key(1), manifest(&[("o", b"y")]))
+        .await
+        .unwrap();
+    assert_eq!(o, PutOutcome::Created);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn racing_publishers_have_one_winner() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"left").await.unwrap();
+    put(&s, "main", b"right").await.unwrap();
+    let left = manifest(&[("o", b"left")]);
+    let right = manifest(&[("o", b"right")]);
+    let mut tasks = Vec::new();
+    for i in 0..16 {
+        let s = s.clone();
+        let m = if i % 2 == 0 {
+            left.clone()
+        } else {
+            right.clone()
+        };
+        tasks.push(tokio::spawn(async move {
+            (m.clone(), s.put_action(&ns("main"), key(1), m).await)
+        }));
+    }
+    let mut created = 0;
+    let mut results = Vec::new();
+    for t in tasks {
+        results.push(t.await.unwrap());
+    }
+    let winner = s
+        .get_action(&ns("main"), key(1))
+        .await
+        .unwrap()
+        .unwrap()
+        .manifest;
+    for (m, r) in results {
+        match r {
+            Ok((PutOutcome::Created, _)) => {
+                created += 1;
+                assert_eq!(m, winner);
+            }
+            Ok((PutOutcome::AlreadyPresent, _)) => assert_eq!(m, winner),
+            Err(StorageError::Conflict { .. }) => assert_ne!(m, winner),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(created, 1);
+}
+
+#[tokio::test]
+async fn database_refuses_to_delete_referenced_blob_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"pinned-by-ref").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"pinned-by-ref")]))
+        .await
+        .unwrap();
+    let r = s
+        .inner
+        .db
+        .write(|c| Ok(c.execute("DELETE FROM blobs", [])?));
+    assert!(r.is_err(), "foreign key must protect referenced blobs");
+}
+
+#[tokio::test]
+async fn actions_survive_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = manifest(&[("out/file", b"durable")]);
+    {
+        let s = open(dir.path());
+        put(&s, "main", b"durable").await.unwrap();
+        s.put_action(&ns("main"), key(3), m.clone()).await.unwrap();
+    }
+    let s = open(dir.path());
+    assert_eq!(
+        s.get_action(&ns("main"), key(3))
+            .await
+            .unwrap()
+            .unwrap()
+            .manifest,
+        m
+    );
+}

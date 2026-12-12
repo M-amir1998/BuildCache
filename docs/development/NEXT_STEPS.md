@@ -2,4 +2,4 @@
 
 Resume procedure: read `PROJECT_STATUS.md`, run `git status` and `git log --oneline -5`, compare with `git ls-remote origin main`, then run `scripts/ci.ps1 -Quick` (or `scripts/ci.sh --quick`).
 
-Next smallest task: milestone 4 — transactional action manifests in `crates/cache-storage/src/actions.rs` (reference checks, idempotent publish, 409 conflicts, invalidation).
+Next smallest task: milestone 5 — Axum server in `crates/cache-server` (config, token auth with namespace scopes, /v1 blob + action routes, limits, JSON errors, request ids, integration tests on an ephemeral port).

@@ -23,6 +23,7 @@
 //! writers inside the root. Network filesystems are not supported.
 #![forbid(unsafe_code)]
 
+mod actions;
 mod blobs;
 mod db;
 mod error;
@@ -165,7 +166,7 @@ pub(crate) struct Touched {
     pub actions: HashSet<(i64, ActionKey)>,
 }
 
-const MAX_TOUCHED: usize = 100_000;
+pub(crate) const MAX_TOUCHED: usize = 100_000;
 
 pub(crate) struct Inner {
     pub cfg: StoreConfig,
