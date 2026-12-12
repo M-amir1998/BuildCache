@@ -1,7 +1,8 @@
 # Security policy
 
-BuildCache has not published a release. Only the `main` branch is
-maintained, and no part of it has had an external security review.
+Supported: `main` and the latest tagged version (currently `v0.1.0`). Fixes
+land on `main` and ship in the next tag. No part of BuildCache has had an
+external security review.
 
 ## Reporting a vulnerability
 
