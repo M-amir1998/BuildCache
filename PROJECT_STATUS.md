@@ -25,8 +25,8 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 5 | Bounded HTTP API | verified remotely | 8898197 |
 | 6 | Verified client and CLI | verified remotely | 3797efe |
 | 7 | Cold/warm build demo (P0 gate) | verified remotely | d0302c3 |
-| 7a | P0 follow-ups (stdout, clean_env key, docs) | tested | (this commit) |
-| 8 | Quotas and safe GC | planned | |
+| 7a | P0 follow-ups (stdout, clean_env key, docs) | verified remotely | 2c0cbe9 |
+| 8 | Quotas and safe GC | tested | (this commit) |
 | 9 | Recovery and race tests | planned | |
 | 10 | Observability | planned | |
 | 11 | Benchmarks | planned | |
@@ -37,13 +37,14 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 
 ## Last validation
 
-- `cargo build --workspace` — success (smoke build of full dependency set).
-- `cargo test -p cache-core` — 27 passed (digest vectors, path policy, manifests, action keys, property tests).
-- `cargo test -p cache-storage` — 25 passed (round trip, empty blob, mismatch, duplicate, isolation, quotas, reopen + lock, schema refusal, temp cleanup, orphan adoption, repair, 32-way same-digest race, 300 concurrent uploads, cancellation; action reference checks, idempotent republish, 409 conflicts, 16-way publisher race, namespace scoping, TTL with controlled clock, broken-entry invalidation, FK protection, reopen).
-- `cargo test -p cache-server` — 11 passed (health/ready, blob PUT/HEAD/GET, digest and size errors, action lifecycle incl. 422/409/413, token scopes and 401/403, metrics gating, overload 503 + Retry-After, transfer deadline, graceful drain + lock release, config fail-closed, 200-request mixed concurrency).
-- `cargo test -p cache-client` — 9 passed (verified upload/download, server-side corruption detected with no file written, conflicts not retried, unreachable server bounded by deadline, URL validation); `cargo test -p cache-cli` — 2 passed (put/get/digest/action exit codes 0/2/3/4); `cargo test -p cache-cli --test run` — 3 passed (real rustc builds: cold miss, isolated warm hit, changed input, changed env, failed build not cached, unavailable server bypass, strict exit 4, corrupted blob -> verified rebuild, undeclared-output manifest ignored).
-- `bash scripts/demo.sh` — all 5 steps passed with self-test after each; numbers in docs/demo.md.
-- Workspace total: 77 tests passed; `cargo clippy --workspace --all-targets -- -D warnings` clean.
+Milestone 8 working tree:
+
+- `cargo test --workspace --locked` — 94 passed: core 27, storage 37, server 15, client 9, cli 3, run 3.
+- New storage tests: grace period and dry run, TTL expiry releasing blobs, LRU eviction from high to low water, active reader never cut off, upload resurrecting a GC-marked blob, capacity-triggered GC for an upload (and 507 when nothing is collectable), marked rows finished after restart, scrub quarantine + action invalidation, resumable bounded scrub, same-length corruption repaired by duplicate upload, verify outcomes, reconcile limited to `cas/`.
+- New server tests: admin gc/scrub/reconcile need admin scope; verify quarantines and allows republish; an 8 MiB upload refused for quota gets a 507 response (not a reset); unknown HTTP methods share one `OTHER` metrics label. Server tests run 5 times in a row without failure.
+- New CLI tests: online gc/scrub/reconcile/verify; offline maintenance refused (exit 4) while the server holds the lock, then works after shutdown. The run e2e test now checks the corrupt-blob path republishes and the next run hits.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; `cargo fmt --check` clean.
+- `bash scripts/demo.sh` — all 6 steps pass, numbers in docs/demo.md.
 
 ## Decisions made without user guidance
 
@@ -56,6 +57,10 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 7. The CAS is namespace-local (no cross-namespace dedup) to keep authorization and GC simple.
 8. `buildcache run` forwards the build's stdout to stderr and uses a 1 s connect timeout with 2 attempts.
 9. Dev builds have incremental compilation disabled to stay within the disk budget.
+10. A namespace over its quota gets `507` without running GC: one tenant's uploads must not evict other namespaces' data.
+11. LRU eviction counts bytes released by evicted entries toward the target even while those blobs are inside the grace period (they are deleted by a later pass), so a single pass never empties the cache because of fresh uploads.
+12. The blob `verify` endpoint requires only read scope: the server acts on its own re-hash, so a reader cannot remove good data.
+13. The server drains bodies it rejects early (bounded by size, 8 MiB for manifests and 5 s) so clients receive the status code instead of a connection reset — found because Windows reset an oversized-manifest request in an existing test.
 
 ## Blockers
 

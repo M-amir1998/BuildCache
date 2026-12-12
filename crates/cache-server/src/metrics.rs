@@ -11,7 +11,8 @@ use prometheus_client::registry::Registry;
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct RequestLabels {
-    pub method: String,
+    /// One of a fixed set (see [`method_label`]).
+    pub method: &'static str,
     pub route: String,
     pub status: u16,
 }
@@ -37,6 +38,20 @@ pub struct OutcomeLabels {
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct RejectLabels {
     pub reason: &'static str,
+}
+
+/// Clamp the HTTP method to a fixed label set so arbitrary extension
+/// methods sent by clients cannot create new time series.
+pub fn method_label(m: &axum::http::Method) -> &'static str {
+    use axum::http::Method;
+    match *m {
+        Method::GET => "GET",
+        Method::HEAD => "HEAD",
+        Method::PUT => "PUT",
+        Method::POST => "POST",
+        Method::DELETE => "DELETE",
+        _ => "OTHER",
+    }
 }
 
 fn latency_histogram() -> Histogram {
@@ -69,6 +84,9 @@ pub struct Metrics {
     pub gc_evicted_actions: Counter,
     pub gc_runs: Counter,
     pub corruption_events: Counter,
+    /// Serializes [`Metrics::sync_store`] so concurrent scrapes cannot apply
+    /// the same storage-counter delta twice.
+    sync: std::sync::Mutex<()>,
 }
 
 impl Metrics {
@@ -97,6 +115,7 @@ impl Metrics {
             gc_evicted_actions: Counter::default(),
             gc_runs: Counter::default(),
             corruption_events: Counter::default(),
+            sync: std::sync::Mutex::new(()),
             registry: Registry::default(),
         };
         registry.register(
@@ -210,6 +229,38 @@ impl Metrics {
             m.corruption_events.clone(),
         );
         Metrics { registry, ..m }
+    }
+
+    /// Copy store gauges and monotonic storage counters into the registry.
+    pub fn sync_store(
+        &self,
+        stats: Option<&cache_storage::StoreStats>,
+        c: cache_storage::CounterSnapshot,
+    ) {
+        let _g = self
+            .sync
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(s) = stats {
+            self.stored_bytes.set(s.physical_bytes as i64);
+            self.stored_blobs.set(s.blobs as i64);
+            self.stored_actions.set(s.actions as i64);
+            self.logical_bytes.set(s.logical_bytes as i64);
+            self.capacity_bytes.set(s.capacity_bytes as i64);
+            self.reserved_bytes.set(s.reserved_bytes as i64);
+        }
+        for (counter, value) in [
+            (&self.gc_runs, c.gc_runs),
+            (&self.gc_deleted_blobs, c.gc_deleted_blobs),
+            (&self.gc_deleted_bytes, c.gc_deleted_bytes),
+            (&self.gc_evicted_actions, c.gc_evicted_actions),
+            (&self.corruption_events, c.corruption_events),
+        ] {
+            let seen = counter.get();
+            if value > seen {
+                counter.inc_by(value - seen);
+            }
+        }
     }
 
     pub fn encode(&self) -> String {

@@ -150,6 +150,26 @@ pub struct HealthResponse {
     pub version: String,
 }
 
+/// Result of a server-side re-hash of one blob.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerifyOutcome {
+    /// The stored bytes match the digest.
+    Ok,
+    /// The stored bytes did not match; the blob was quarantined and every
+    /// action referencing it was invalidated, so it can be uploaded again.
+    Corrupt,
+    /// No such blob (or its file was missing and the entry was dropped).
+    Missing,
+}
+
+/// Body of `POST /v1/namespaces/{ns}/blobs/{hash}/{size}/verify`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyResponse {
+    pub digest: Digest,
+    pub outcome: VerifyOutcome,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

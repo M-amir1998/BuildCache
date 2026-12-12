@@ -7,17 +7,19 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::body::{Body, Bytes};
-use axum::extract::{MatchedPath, Path, Request, State};
+use axum::extract::{MatchedPath, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use cache_core::protocol::{
     ErrorCode, HealthResponse, PutActionResponse, PutBlobResponse, PutOutcome, REQUEST_ID_HEADER,
+    VerifyResponse,
 };
 use cache_core::{ActionKey, ActionResult, Digest, Hash, Namespace};
-use cache_storage::StorageError;
+use cache_storage::{GcOptions, StorageError};
 use futures_util::TryStreamExt;
 use prometheus_client::metrics::gauge::Gauge;
+use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::io::StreamReader;
@@ -25,7 +27,9 @@ use tokio_util::io::StreamReader;
 use crate::AppState;
 use crate::auth::{Need, Principal};
 use crate::error::{ApiError, REQUEST_ID};
-use crate::metrics::{LookupLabels, OutcomeLabels, RejectLabels, RequestLabels, RouteLabels};
+use crate::metrics::{
+    LookupLabels, OutcomeLabels, RejectLabels, RequestLabels, RouteLabels, method_label,
+};
 
 const DOWNLOAD_CHUNK: usize = 64 * 1024;
 
@@ -81,6 +85,7 @@ fn storage_outcome(e: &StorageError) -> &'static str {
             "digest_mismatch"
         }
         StorageError::InsufficientStorage { .. } => "insufficient_storage",
+        StorageError::NamespaceQuotaExceeded { .. } => "namespace_quota",
         StorageError::MissingBlobs(_) => "missing_blobs",
         StorageError::Conflict { .. } => "conflict",
         StorageError::Invalid(_) => "invalid",
@@ -128,7 +133,7 @@ fn next_request_id() -> String {
 /// Assigns a request id, records metrics and writes one structured log line.
 pub async fn observe(State(app): State<AppState>, req: Request, next: Next) -> Response {
     let id = next_request_id();
-    let method = req.method().to_string();
+    let method = method_label(req.method());
     let route = req
         .extensions()
         .get::<MatchedPath>()
@@ -144,7 +149,7 @@ pub async fn observe(State(app): State<AppState>, req: Request, next: Next) -> R
     app.metrics
         .requests
         .get_or_create(&RequestLabels {
-            method: method.clone(),
+            method,
             route: route.clone(),
             status,
         })
@@ -201,15 +206,8 @@ pub async fn metrics(
             .and_then(|v| v.to_str().ok());
         app.auth.authenticate(h)?.require_admin()?;
     }
-    if let Ok(s) = app.store.stats().await {
-        let m = &app.metrics;
-        m.stored_bytes.set(s.physical_bytes as i64);
-        m.stored_blobs.set(s.blobs as i64);
-        m.stored_actions.set(s.actions as i64);
-        m.logical_bytes.set(s.logical_bytes as i64);
-        m.capacity_bytes.set(s.capacity_bytes as i64);
-        m.reserved_bytes.set(s.reserved_bytes as i64);
-    }
+    let stats = app.store.stats().await.ok();
+    app.metrics.sync_store(stats.as_ref(), app.store.counters());
     let body = app.metrics.encode();
     Ok((
         [(
@@ -369,9 +367,18 @@ pub async fn put_blob(
     let _permit = admit(&app, &app.upload_slots, "upload_slots").await?;
     let _active = GaugeGuard::new(&app.metrics.active_uploads);
 
-    let reader = StreamReader::new(body.into_data_stream().map_err(io::Error::other));
+    let mut reader = StreamReader::new(body.into_data_stream().map_err(io::Error::other));
     let deadline = Duration::from_secs(app.limits.transfer_timeout_secs);
-    let result = tokio::time::timeout(deadline, app.store.put_blob(&ns, digest, reader)).await;
+    let result = tokio::time::timeout(deadline, app.store.put_blob(&ns, digest, &mut reader)).await;
+    if let Ok(Err(
+        StorageError::InsufficientStorage { .. } | StorageError::NamespaceQuotaExceeded { .. },
+    )) = &result
+    {
+        // Rejected before the body was read. Consume it (bounded by the
+        // digest size, already checked against the blob limit, and by time)
+        // so the client reads the 507 instead of a connection reset.
+        drain(&mut reader, digest.size_bytes).await;
+    }
     let outcome = match result {
         Err(_) => {
             app.metrics
@@ -407,6 +414,60 @@ pub async fn put_blob(
         Json(PutBlobResponse { digest, outcome }),
     )
         .into_response())
+}
+
+/// Bytes of an oversized request body read and discarded before replying, so
+/// the client receives the error status instead of a connection reset.
+const MAX_DRAIN_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Collect a body of at most `limit` bytes. A larger body is drained
+/// (bounded) and rejected with 413.
+async fn read_limited(body: Body, limit: usize) -> Result<Bytes, ApiError> {
+    let mut stream = body.into_data_stream();
+    let mut buf = Vec::new();
+    while let Some(chunk) = stream
+        .try_next()
+        .await
+        .map_err(|_| ApiError::new(ErrorCode::BadRequest, "request body stream failed"))?
+    {
+        if buf.len() + chunk.len() > limit {
+            let reader = StreamReader::new(stream.map_err(io::Error::other));
+            tokio::pin!(reader);
+            drain(&mut reader, MAX_DRAIN_BYTES).await;
+            return Err(ApiError::new(
+                ErrorCode::PayloadTooLarge,
+                format!("manifest exceeds {limit} bytes"),
+            ));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(Bytes::from(buf))
+}
+
+/// Read and discard up to `limit` bytes of a request body, for at most 5 s.
+async fn drain<R: tokio::io::AsyncRead + Unpin>(reader: &mut R, limit: u64) {
+    let sink = async {
+        let mut take = reader.take(limit);
+        let _ = tokio::io::copy(&mut take, &mut tokio::io::sink()).await;
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(5), sink).await;
+}
+
+/// Re-hash one blob on the server. Clients call this after a downloaded blob
+/// failed digest verification; a corrupt copy is quarantined and its actions
+/// invalidated, so the client may rebuild and publish again. Requires read
+/// access: the server decides from its own hash, never from the caller.
+pub async fn verify_blob(
+    State(app): State<AppState>,
+    principal: Principal,
+    Path((ns, hash, size)): Path<(String, String, String)>,
+) -> Result<Response, ApiError> {
+    let (ns, digest) = parse_blob_path(&ns, &hash, &size)?;
+    principal.require(&ns, Need::Read)?;
+    let outcome = app.store.verify_blob(&ns, digest).await.inspect_err(|e| {
+        record_storage_error(&app, e);
+    })?;
+    Ok(Json(VerifyResponse { digest, outcome }).into_response())
 }
 
 // ------------------------------------------------------------------ actions
@@ -458,19 +519,14 @@ pub async fn put_action(
     principal.require(&ns, Need::Write)?;
     let limit = app.limits.max_manifest_bytes;
     let deadline = Duration::from_secs(app.limits.transfer_timeout_secs);
-    let bytes = match tokio::time::timeout(deadline, axum::body::to_bytes(body, limit)).await {
+    let bytes = match tokio::time::timeout(deadline, read_limited(body, limit)).await {
         Err(_) => {
             return Err(ApiError::new(
                 ErrorCode::Timeout,
                 "manifest upload timed out",
             ));
         }
-        Ok(Err(_)) => {
-            return Err(ApiError::new(
-                ErrorCode::PayloadTooLarge,
-                format!("manifest exceeds {limit} bytes or the body failed"),
-            ));
-        }
+        Ok(Err(e)) => return Err(e),
         Ok(Ok(b)) => b,
     };
     let manifest = ActionResult::from_json(&bytes)?;
@@ -527,4 +583,65 @@ pub async fn stats(
 ) -> Result<Response, ApiError> {
     principal.require_admin()?;
     Ok(Json(app.store.stats().await?).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DryRun {
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ScrubParams {
+    #[serde(default)]
+    pub dry_run: bool,
+    pub max_blobs: Option<usize>,
+}
+
+/// Upper bound for one scrub request so a single call cannot pin the
+/// blocking pool for a long time.
+const MAX_SCRUB_PER_REQUEST: usize = 100_000;
+
+pub async fn admin_gc(
+    State(app): State<AppState>,
+    principal: Principal,
+    Query(q): Query<DryRun>,
+) -> Result<Response, ApiError> {
+    principal.require_admin()?;
+    let report = app
+        .store
+        .gc(GcOptions {
+            dry_run: q.dry_run,
+            max_deletions: app.gc.max_deletions_per_run,
+            reserve_bytes: 0,
+        })
+        .await?;
+    tracing::info!(?report, "admin gc");
+    Ok(Json(report).into_response())
+}
+
+pub async fn admin_scrub(
+    State(app): State<AppState>,
+    principal: Principal,
+    Query(q): Query<ScrubParams>,
+) -> Result<Response, ApiError> {
+    principal.require_admin()?;
+    let max = q
+        .max_blobs
+        .unwrap_or(app.gc.scrub_max_blobs_per_run)
+        .clamp(1, MAX_SCRUB_PER_REQUEST);
+    let report = app.store.scrub(q.dry_run, max).await?;
+    tracing::info!(?report, "admin scrub");
+    Ok(Json(report).into_response())
+}
+
+pub async fn admin_reconcile(
+    State(app): State<AppState>,
+    principal: Principal,
+    Query(q): Query<DryRun>,
+) -> Result<Response, ApiError> {
+    principal.require_admin()?;
+    let report = app.store.reconcile(q.dry_run).await?;
+    tracing::info!(?report, "admin reconcile");
+    Ok(Json(report).into_response())
 }

@@ -28,9 +28,10 @@ mod blobs;
 mod db;
 mod error;
 mod fault;
+mod gc;
 mod sync;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -44,6 +45,7 @@ pub use blobs::BlobReader;
 pub use cache_core::protocol::PutOutcome;
 pub use db::SCHEMA_VERSION;
 pub use error::{Result, StorageError};
+pub use gc::{GcOptions, GcReport, ReconcileReport, ScrubReport, VerifyOutcome};
 pub use sync::PinGuard;
 
 use crate::db::Db;
@@ -160,10 +162,26 @@ pub(crate) struct Accounting {
     pub ns_reserved: HashMap<i64, u64>,
 }
 
+/// Accesses not yet written to the database, with the time of the latest
+/// access (so a late flush does not make old entries look recent).
 #[derive(Debug, Default)]
 pub(crate) struct Touched {
-    pub blobs: HashSet<(i64, Hash)>,
-    pub actions: HashSet<(i64, ActionKey)>,
+    pub blobs: HashMap<(i64, Hash), i64>,
+    pub actions: HashMap<(i64, ActionKey), i64>,
+}
+
+impl Touched {
+    pub fn blob(&mut self, ns_id: i64, hash: Hash, now: i64) {
+        if self.blobs.len() < MAX_TOUCHED || self.blobs.contains_key(&(ns_id, hash)) {
+            self.blobs.insert((ns_id, hash), now);
+        }
+    }
+
+    pub fn action(&mut self, ns_id: i64, key: ActionKey, now: i64) {
+        if self.actions.len() < MAX_TOUCHED || self.actions.contains_key(&(ns_id, key)) {
+            self.actions.insert((ns_id, key), now);
+        }
+    }
 }
 
 pub(crate) const MAX_TOUCHED: usize = 100_000;
@@ -178,8 +196,33 @@ pub(crate) struct Inner {
     pub ns_cache: RwLock<HashMap<String, i64>>,
     pub touched: Mutex<Touched>,
     pub clock: Clock,
+    pub counters: Counters,
+    /// Serializes garbage-collection passes (one at a time).
+    pub gc_lock: tokio::sync::Mutex<()>,
+    /// Where the next bounded scrub pass resumes (hash order).
+    pub scrub_cursor: Mutex<Option<(i64, Vec<u8>)>>,
     blocking: Semaphore,
     _lock: File,
+}
+
+/// Monotonic event counters exported as metrics by the server.
+#[derive(Debug, Default)]
+pub struct Counters {
+    pub corruption_events: std::sync::atomic::AtomicU64,
+    pub gc_runs: std::sync::atomic::AtomicU64,
+    pub gc_deleted_blobs: std::sync::atomic::AtomicU64,
+    pub gc_deleted_bytes: std::sync::atomic::AtomicU64,
+    pub gc_evicted_actions: std::sync::atomic::AtomicU64,
+}
+
+/// Point-in-time copy of [`Counters`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct CounterSnapshot {
+    pub corruption_events: u64,
+    pub gc_runs: u64,
+    pub gc_deleted_blobs: u64,
+    pub gc_deleted_bytes: u64,
+    pub gc_evicted_actions: u64,
 }
 
 impl std::fmt::Debug for Inner {
@@ -262,6 +305,9 @@ impl Store {
             ns_cache: RwLock::new(HashMap::new()),
             touched: Mutex::new(Touched::default()),
             clock,
+            counters: Counters::default(),
+            gc_lock: tokio::sync::Mutex::new(()),
+            scrub_cursor: Mutex::new(None),
             _lock: lock,
         };
         let store = Store {
@@ -326,6 +372,18 @@ impl Store {
     pub async fn stats(&self) -> Result<StoreStats> {
         self.blocking(|inner| inner.stats()).await
     }
+
+    pub fn counters(&self) -> CounterSnapshot {
+        use std::sync::atomic::Ordering::Relaxed;
+        let c = &self.inner.counters;
+        CounterSnapshot {
+            corruption_events: c.corruption_events.load(Relaxed),
+            gc_runs: c.gc_runs.load(Relaxed),
+            gc_deleted_blobs: c.gc_deleted_blobs.load(Relaxed),
+            gc_deleted_bytes: c.gc_deleted_bytes.load(Relaxed),
+            gc_evicted_actions: c.gc_evicted_actions.load(Relaxed),
+        }
+    }
 }
 
 impl Inner {
@@ -378,10 +436,11 @@ impl Inner {
     }
 
     pub(crate) fn touch_blob(&self, ns_id: i64, hash: Hash) {
-        let mut t = self.touched.lock().unwrap_or_else(PoisonError::into_inner);
-        if t.blobs.len() < MAX_TOUCHED {
-            t.blobs.insert((ns_id, hash));
-        }
+        let now = self.now();
+        self.touched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .blob(ns_id, hash, now);
     }
 
     fn flush_access(&self) -> Result<usize> {
@@ -391,21 +450,20 @@ impl Inner {
         if n == 0 {
             return Ok(0);
         }
-        let now = self.now();
         self.db.write(|c| {
             let tx = c.transaction()?;
             {
                 let mut b = tx.prepare_cached(
                     "UPDATE blobs SET last_access = ?3 WHERE ns_id = ?1 AND hash = ?2 AND last_access < ?3",
                 )?;
-                for (ns, h) in &taken.blobs {
-                    b.execute(rusqlite::params![ns, h.as_bytes().as_slice(), now])?;
+                for ((ns, h), at) in &taken.blobs {
+                    b.execute(rusqlite::params![ns, h.as_bytes().as_slice(), at])?;
                 }
                 let mut a = tx.prepare_cached(
                     "UPDATE actions SET last_access = ?3 WHERE ns_id = ?1 AND key = ?2 AND last_access < ?3",
                 )?;
-                for (ns, k) in &taken.actions {
-                    a.execute(rusqlite::params![ns, k.0.as_bytes().as_slice(), now])?;
+                for ((ns, k), at) in &taken.actions {
+                    a.execute(rusqlite::params![ns, k.0.as_bytes().as_slice(), at])?;
                 }
             }
             tx.commit()?;

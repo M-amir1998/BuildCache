@@ -15,6 +15,13 @@ buildcache [--server URL] [--namespace NS] [--token-env VAR] [--json] <command>
 | `key --config buildcache.toml [--explain]` | Compute an action key and list its non-secret components |
 | `run --config buildcache.toml [--strict] [--no-upload]` | Run a build step through the cache |
 | `stats` | Server statistics (admin scope) |
+| `gc [--dry-run] [--offline server.toml]` | One garbage-collection pass (admin scope) |
+| `scrub [--dry-run] [--max-blobs N] [--offline server.toml]` | Re-hash stored blobs; exit 5 if any were damaged |
+| `reconcile [--dry-run] [--offline server.toml]` | Remove orphan files and entries whose file is missing |
+| `verify DIGEST` | Ask the server to re-hash one blob; exit 0 ok, 5 corrupt (now quarantined), 3 missing |
+
+`--offline` opens the store named in a server config directly, for use
+while the server is stopped; it exits 4 if the server still holds the lock.
 
 Global options can also come from `BUILDCACHE_SERVER` and
 `BUILDCACHE_NAMESPACE`. The bearer token is read from the environment
@@ -30,7 +37,7 @@ accepted as a command-line argument. `BUILDCACHE_LOG` sets the log filter.
 | 2 | Invalid input, configuration or usage |
 | 3 | Miss on a direct lookup (`get`, `action get`, `action delete`) |
 | 4 | Cache server unavailable |
-| 5 | Integrity failure (downloaded bytes did not match the digest) |
+| 5 | Integrity failure (downloaded bytes did not match the digest; `scrub`/`verify` found damage) |
 | 6 | Rejected by the server (auth, conflict, quota, …) |
 | *n* | `run`: the build command's own exit code when the build fails |
 

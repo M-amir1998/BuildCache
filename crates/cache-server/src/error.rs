@@ -59,7 +59,7 @@ impl From<StorageError> for ApiError {
             S::LengthMismatch { .. } | S::DigestMismatch { .. } => {
                 ApiError::new(ErrorCode::DigestMismatch, e.to_string())
             }
-            S::InsufficientStorage { .. } => {
+            S::InsufficientStorage { .. } | S::NamespaceQuotaExceeded { .. } => {
                 ApiError::new(ErrorCode::InsufficientStorage, e.to_string())
             }
             S::MissingBlobs(missing) => ApiError {

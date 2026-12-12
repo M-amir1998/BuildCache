@@ -196,14 +196,11 @@ impl Inner {
             }
         }
         {
+            let now = self.now();
             let mut t = self.touched.lock().unwrap_or_else(PoisonError::into_inner);
-            if t.actions.len() < crate::MAX_TOUCHED {
-                t.actions.insert((ns_id, key));
-            }
+            t.action(ns_id, key, now);
             for d in manifest.referenced_blobs() {
-                if t.blobs.len() < crate::MAX_TOUCHED {
-                    t.blobs.insert((ns_id, d.hash));
-                }
+                t.blob(ns_id, d.hash, now);
             }
         }
         Ok(Some(ActionEntry {

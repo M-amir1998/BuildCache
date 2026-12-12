@@ -42,7 +42,7 @@ mode = "none"                      # development only; loopback only
 # [[auth.tokens]]
 # name = "ops"
 # token_file = "/run/secrets/buildcache-admin"
-# admin = true                     # stats, metrics, gc, scrub
+# admin = true                     # stats, metrics, gc, scrub, reconcile
 
 [metrics]
 public = false                     # with token auth, /metrics needs an admin token
@@ -53,3 +53,5 @@ format = "text"                    # or "json"
 [gc]
 interval_secs = 300                # 0 disables automatic GC
 max_deletions_per_run = 10000
+scrub_interval_secs = 3600         # re-hash a slice of the store hourly; 0 disables
+scrub_max_blobs_per_run = 256

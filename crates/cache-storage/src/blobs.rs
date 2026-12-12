@@ -98,7 +98,7 @@ impl Store {
             let ns_committed = a.ns_used.get(&ns_id).copied().unwrap_or(0)
                 + a.ns_reserved.get(&ns_id).copied().unwrap_or(0);
             if ns_committed.saturating_add(size) > quota {
-                return Err(StorageError::InsufficientStorage {
+                return Err(StorageError::NamespaceQuotaExceeded {
                     needed: size,
                     available: quota.saturating_sub(ns_committed),
                 });
@@ -113,9 +113,27 @@ impl Store {
         })
     }
 
-    /// Reserve capacity for an upload. (Milestone 8 adds eviction here.)
+    /// Reserve capacity for an upload. If the global capacity is exhausted,
+    /// run one garbage-collection pass that tries to free enough space, then
+    /// retry once. Namespace quotas are hard limits and do not trigger GC.
     pub(crate) async fn reserve_with_gc(&self, ns_id: i64, size: u64) -> Result<Reservation> {
-        self.try_reserve(ns_id, size)
+        match self.try_reserve(ns_id, size) {
+            Err(StorageError::InsufficientStorage { .. }) => {
+                let opts = crate::gc::GcOptions {
+                    dry_run: false,
+                    max_deletions: 10_000,
+                    reserve_bytes: size,
+                };
+                let report = self.gc(opts).await?;
+                tracing::info!(
+                    deleted_bytes = report.deleted_bytes,
+                    evicted = report.evicted_actions,
+                    "capacity-triggered garbage collection"
+                );
+                self.try_reserve(ns_id, size)
+            }
+            other => other,
+        }
     }
 
     /// Stream a blob from `reader`, verify it against `digest`, and publish it
@@ -242,6 +260,7 @@ impl Store {
                     Ok(f) => f,
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {
                         tracing::warn!(digest = %digest, "blob row present but file missing; treating as miss");
+                        inner.counters.corruption_events.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         return Ok(None);
                     }
                     Err(e) => return Err(io_err("open blob")(e)),
@@ -249,6 +268,7 @@ impl Store {
                 let len = f.metadata().map_err(io_err("stat blob"))?.len();
                 if len != digest.size_bytes {
                     tracing::warn!(digest = %digest, len, "blob file has wrong length; treating as miss");
+                    inner.counters.corruption_events.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     return Ok(None);
                 }
                 inner.touch_blob(ns_id, digest.hash);
@@ -284,8 +304,16 @@ impl Inner {
             && size == digest.size_bytes
             && file_len == Some(size)
         {
-            self.touch_blob(ns_id, hash);
-            return Ok(PutOutcome::AlreadyPresent); // temp is deleted on drop
+            // Verify the stored copy rather than trusting its length: a
+            // same-length corruption is repaired from the verified upload.
+            if hash_file(&final_path)? == digest {
+                self.touch_blob(ns_id, hash);
+                return Ok(PutOutcome::AlreadyPresent); // temp is deleted on drop
+            }
+            tracing::warn!(digest = %digest, "stored blob failed verification; repairing from upload");
+            self.counters
+                .corruption_events
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
 
         // Remaining cases: no row (possibly an orphan file from a crash), a row

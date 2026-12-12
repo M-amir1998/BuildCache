@@ -657,3 +657,203 @@ async fn concurrent_mixed_traffic() {
     assert_eq!(srv.state.store.stats().await.unwrap().blobs, 50);
     srv.shutdown().await.unwrap();
 }
+
+fn blob_file(dir: &Path, ns_id: i64, d: &Digest) -> std::path::PathBuf {
+    let hex = d.hash.to_hex();
+    dir.join("store/cas")
+        .join(ns_id.to_string())
+        .join(&hex[0..2])
+        .join(&hex[2..4])
+        .join(&hex)
+}
+
+#[tokio::test]
+async fn admin_maintenance_endpoints_require_admin_and_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(token_config(dir.path())).await.unwrap();
+    let base = srv.base_url();
+    let c = reqwest::Client::new();
+    let data = b"maintained".to_vec();
+    let d = Digest::of(&data);
+    let r = c
+        .put(blob_url(&base, "main", &d))
+        .bearer_auth(CI)
+        .body(data)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+
+    for path in ["gc", "scrub", "reconcile"] {
+        let url = format!("{base}/v1/admin/{path}?dry_run=true");
+        assert_eq!(c.post(&url).send().await.unwrap().status(), 401);
+        assert_eq!(
+            c.post(&url).bearer_auth(CI).send().await.unwrap().status(),
+            403
+        );
+        let r = c.post(&url).bearer_auth(OPS).send().await.unwrap();
+        assert_eq!(r.status(), 200, "{path}");
+        let v: serde_json::Value = r.json().await.unwrap();
+        assert_eq!(v["dry_run"], true, "{path}: {v}");
+    }
+    let r = c
+        .post(format!("{base}/v1/admin/scrub?max_blobs=10"))
+        .bearer_auth(OPS)
+        .send()
+        .await
+        .unwrap();
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(
+        (v["scanned"].as_u64(), v["corrupt"].as_u64()),
+        (Some(1), Some(0))
+    );
+    // The fresh blob is inside the grace period: GC keeps it.
+    let r = c
+        .post(format!("{base}/v1/admin/gc"))
+        .bearer_auth(OPS)
+        .send()
+        .await
+        .unwrap();
+    let v: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(v["deleted_blobs"], 0);
+    let m = c
+        .get(format!("{base}/metrics"))
+        .bearer_auth(OPS)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(m.contains("buildcache_gc_runs_total 1"), "{m}");
+    srv.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn verify_quarantines_corrupt_blob_and_allows_republish() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(config(dir.path(), "")).await.unwrap();
+    let base = srv.base_url();
+    let c = reqwest::Client::new();
+    let data = b"payload that will rot".to_vec();
+    let d = Digest::of(&data);
+    let k = ActionKey(Hash::of(b"verify-action"));
+    c.put(blob_url(&base, "main", &d))
+        .body(data.clone())
+        .send()
+        .await
+        .unwrap();
+    let r = c
+        .put(action_url(&base, "main", &k))
+        .json(&manifest(&[("out.bin", &data)]))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let verify = format!("{}/verify", blob_url(&base, "main", &d));
+    let v: cache_core::protocol::VerifyResponse =
+        c.post(&verify).send().await.unwrap().json().await.unwrap();
+    assert_eq!(v.outcome, cache_core::protocol::VerifyOutcome::Ok);
+
+    let mut rotten = data.clone();
+    rotten[0] ^= 0xff;
+    std::fs::write(blob_file(dir.path(), 1, &d), &rotten).unwrap();
+    let v: cache_core::protocol::VerifyResponse =
+        c.post(&verify).send().await.unwrap().json().await.unwrap();
+    assert_eq!(v.outcome, cache_core::protocol::VerifyOutcome::Corrupt);
+    assert_eq!(
+        c.get(action_url(&base, "main", &k))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let r = c
+        .put(blob_url(&base, "main", &d))
+        .body(data.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    let got = c
+        .get(blob_url(&base, "main", &d))
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(&got[..], &data[..]);
+    let m = c
+        .get(format!("{base}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(m.contains("buildcache_corruption_events_total 1"), "{m}");
+    srv.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn early_rejected_large_upload_reports_507_not_a_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir
+        .path()
+        .join("store")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let text = format!(
+        "listen = \"127.0.0.1:0\"\n[storage]\nroot = \"{root}\"\ncapacity_bytes = 67108864\nmax_blob_bytes = 16777216\nnamespace_quota_bytes = 4194304\n"
+    );
+    let srv = start(ServerConfig::from_toml_str(&text).unwrap())
+        .await
+        .unwrap();
+    let base = srv.base_url();
+    let c = reqwest::Client::new();
+    for i in 0..3u8 {
+        let data = vec![i; 8 * 1024 * 1024];
+        let d = Digest::of(&data);
+        let r = c
+            .put(blob_url(&base, "main", &d))
+            .body(data)
+            .send()
+            .await
+            .expect("the client must receive a response, not a connection error");
+        let (st, body) = error_of(r).await;
+        assert_eq!(st, 507);
+        assert_eq!(body.code, ErrorCode::InsufficientStorage);
+        assert!(body.message.contains("quota"), "{}", body.message);
+    }
+    srv.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn unknown_methods_share_one_metrics_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(config(dir.path(), "")).await.unwrap();
+    let base = srv.base_url();
+    let c = reqwest::Client::new();
+    for m in ["PURGE", "BREW", "X-ANYTHING"] {
+        let method = reqwest::Method::from_bytes(m.as_bytes()).unwrap();
+        c.request(method, format!("{base}/healthz"))
+            .send()
+            .await
+            .unwrap();
+    }
+    let text = c
+        .get(format!("{base}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(text.contains("method=\"OTHER\""), "{text}");
+    for m in ["PURGE", "BREW", "X-ANYTHING"] {
+        assert!(!text.contains(m), "{m} leaked into labels");
+    }
+    srv.shutdown().await.unwrap();
+}

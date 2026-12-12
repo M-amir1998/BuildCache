@@ -100,6 +100,24 @@ async fn corrupted_server_copy_is_detected_and_nothing_is_written() {
         c.get_blob_bytes(&d).await,
         Err(ClientError::Integrity { .. })
     ));
+
+    // Reporting it makes the server re-hash, quarantine and forget the copy,
+    // after which a fresh upload repairs the cache.
+    use cache_core::protocol::VerifyOutcome;
+    assert_eq!(c.verify_blob(&d).await.unwrap(), VerifyOutcome::Corrupt);
+    assert!(!c.has_blob(&d).await.unwrap());
+    assert_eq!(c.verify_blob(&d).await.unwrap(), VerifyOutcome::Missing);
+    assert!(
+        c.ensure_blob_file(&d, &{
+            let p = dir.path().join("good");
+            std::fs::write(&p, &data).unwrap();
+            p
+        })
+        .await
+        .unwrap()
+    );
+    assert_eq!(c.get_blob_bytes(&d).await.unwrap().unwrap(), data);
+    assert_eq!(c.verify_blob(&d).await.unwrap(), VerifyOutcome::Ok);
     srv.shutdown().await.unwrap();
 }
 

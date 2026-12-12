@@ -9,8 +9,9 @@
 | 1 cold, ws1 | miss → `rustc -C opt-level=3` compile → upload outputs → publish manifest |
 | 2 warm, ws2 (fresh copy) | hit → download into staging → verify SHA-256 → move into place |
 | 3 changed input, ws2 | one comment appended to `src/crc.rs` → new key → miss → compile |
-| 4 corrupted blob, ws3 | one byte of the stored executable flipped on the server's disk → download fails verification → local rebuild, no republish |
-| 5 server stopped, ws1 | lookup fails → bypass → local build |
+| 4 corrupted blob, ws3 | one byte of the stored executable flipped on the server's disk → download fails verification → the client asks the server to re-hash it → server quarantines the blob and drops the entry → local rebuild → republish |
+| 5 repaired, ws4 (fresh copy) | hit again: the cache repaired itself without an operator |
+| 6 server stopped, ws1 | lookup fails → bypass → local build |
 
 After **every** step the fixture's downstream test (`fixture --self-test`)
 runs and must print `self-test ok`; a cache hit never skips it.
@@ -19,15 +20,16 @@ runs and must print `self-test ok`; a cache hit never skips it.
 
 One run on the development machine (Windows 11, Intel Core i5-1335U, Rust
 1.95.0, debug build of `buildcache`, loopback HTTP), measured on the
-milestone 7 working tree (parent commit `3797efe`):
+milestone 8 working tree (parent commit `2c0cbe9`):
 
-| Step | Result | Total ms | Build ms | Restore ms | Downloaded bytes |
-|---|---|---:|---:|---:|---:|
-| 1 cold, ws1 | miss | 356.2 | 287.7 | 0.0 | 0 |
-| 2 warm, isolated ws2 | hit | 70.4 | 0.0 | 12.4 | 146 432 |
-| 3 changed input, ws2 | miss | 407.0 | 326.3 | 0.0 | 0 |
-| 4 corrupted blob, ws3 | miss | 365.5 | 302.2 | 5.7 | 0 |
-| 5 server down, ws1 | bypass | 2455.4 | 298.5 | 0.0 | 0 |
+| Step | Result | Total ms | Build ms | Restore ms | Downloaded bytes | Published |
+|---|---|---:|---:|---:|---:|---|
+| 1 cold, ws1 | miss | 397.6 | 333.4 | 0.0 | 0 | created |
+| 2 warm, isolated ws2 | hit | 55.6 | 0.0 | 5.9 | 154 112 | — |
+| 3 changed input, ws2 | miss | 424.3 | 328.9 | 0.0 | 0 | created |
+| 4 corrupted blob, ws3 | miss | 465.0 | 387.5 | 4.6 | 0 | created |
+| 5 repaired, fresh ws4 | hit | 57.4 | 0.0 | 6.3 | 154 112 | — |
+| 6 server down, ws1 | bypass | 2534.9 | 389.1 | 0.0 | 0 | — |
 
 `total_ms` includes computing the key: hashing the inputs and running the
 toolchain fingerprint command `rustc -vV`, which costs tens of milliseconds
@@ -37,11 +39,12 @@ How to read it:
 
 - The fixture is deliberately small, so the absolute saving is about 0.3 s per
   step. The saving grows with compile cost and shrinks with output size.
-- In step 4 the corruption is caught by the client's digest check. The build
-  falls back to a local compile and does not trust or republish over the
-  corrupt entry. Repairing the server copy is the job of `scrub`
-  (milestone 8).
-- Step 5 shows the cost of an unreachable cache: two 1 s connect attempts.
+- In step 4 the corruption is caught by the client's digest check. The
+  client then calls the `verify` endpoint; the server re-hashes its copy,
+  moves it to `quarantine/` and deletes the entry, and only then does the
+  client publish its rebuilt result. If the server cannot confirm the damage,
+  the client does not publish. Step 5 shows the repaired entry serving a hit.
+- Step 6 shows the cost of an unreachable cache: two 1 s connect attempts.
 - Timings vary from run to run. Repeated, statistically summarised
   measurements are in [benchmarks.md](benchmarks.md).
 

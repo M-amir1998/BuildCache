@@ -22,6 +22,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use cache_core::protocol::VerifyOutcome;
 use cache_core::{
     ActionKey, ActionResult, ActionSpec, Digest, DigestHasher, InputFile, OutputFile, RelPath,
 };
@@ -446,12 +447,27 @@ pub async fn execute(
                     .warnings
                     .push(format!("restore failed, rebuilding locally: {e}"));
                 report.reason = Some("restore failed".into());
-                // A server copy that failed verification must not be re-published over.
-                if matches!(e, RunError::Cache(ClientError::Integrity { .. })) {
-                    cache_usable = false;
-                    report.warnings.push(
-                        "a cached blob failed digest verification; run `buildcache scrub` on the server".into(),
-                    );
+                // A blob failed digest verification: ask the server to re-hash
+                // it. If the server confirms the damage it quarantines the blob
+                // and drops the entry, so the rebuilt result can be published.
+                // If we cannot get that confirmation, do not publish over it.
+                if let RunError::Cache(ClientError::Integrity { expected, .. }) = &e {
+                    match c.verify_blob(expected).await {
+                        Ok(VerifyOutcome::Corrupt | VerifyOutcome::Missing) => {
+                            report.warnings.push(format!(
+                                "server confirmed blob {expected} was damaged and quarantined it"
+                            ))
+                        }
+                        Ok(VerifyOutcome::Ok) => report.warnings.push(format!(
+                            "server copy of {expected} verifies; the transfer was damaged"
+                        )),
+                        Err(ve) => {
+                            cache_usable = false;
+                            report.warnings.push(format!(
+                                "a cached blob failed digest verification and the server could not re-check it ({ve}); not publishing"
+                            ));
+                        }
+                    }
                 }
             }
         }

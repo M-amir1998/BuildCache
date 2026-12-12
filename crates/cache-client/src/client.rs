@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use cache_core::protocol::{
     ActionEntry, ErrorBody, ErrorCode, HealthResponse, PutActionResponse, PutBlobResponse,
-    PutOutcome,
+    PutOutcome, VerifyOutcome, VerifyResponse,
 };
 use cache_core::{ActionKey, ActionResult, Digest, DigestHasher, Namespace};
 use futures_util::StreamExt;
@@ -388,6 +388,21 @@ impl CacheClient {
             }
         })
         .await
+    }
+
+    /// Ask the server to re-hash a blob, e.g. after a download failed digest
+    /// verification. A corrupt server copy is quarantined and its actions are
+    /// invalidated, so the result may be rebuilt and published again.
+    pub async fn verify_blob(&self, d: &Digest) -> Result<VerifyOutcome> {
+        let url = format!("{}/verify", self.blob_url(d));
+        let r = self.request(Method::POST, &url).send().await?;
+        let v: VerifyResponse = json_ok(r).await?;
+        if v.digest != *d {
+            return Err(ClientError::Protocol(
+                "verify response names another digest".into(),
+            ));
+        }
+        Ok(v.outcome)
     }
 
     /// Admin endpoints return arbitrary JSON documents.

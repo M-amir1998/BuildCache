@@ -103,3 +103,59 @@ fn unavailable_server_exits_4_and_missing_server_exits_2() {
     let (code, _, _) = run(bin().args(["action", "get", &"b".repeat(64)]));
     assert_eq!(code, 2);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn maintenance_commands_online_and_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = server(dir.path()).await;
+    let url = srv.base_url();
+    let file = dir.path().join("artifact.bin");
+    std::fs::write(&file, b"maintenance payload").unwrap();
+    let (code, out, err) = run(bin().args(["--server", &url, "--json", "put"]).arg(&file));
+    assert_eq!(code, 0, "{err}");
+    let digest = serde_json::from_str::<serde_json::Value>(&out).unwrap()["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    for args in [
+        vec!["gc", "--dry-run"],
+        vec!["scrub", "--max-blobs", "5"],
+        vec!["reconcile", "--dry-run"],
+    ] {
+        let (code, out, err) = run(bin().args(["--server", &url, "--json"]).args(&args));
+        assert_eq!(code, 0, "{args:?}: {err}");
+        let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+        assert!(v.is_object(), "{args:?}: {out}");
+    }
+    let (code, out, _) = run(bin().args(["--server", &url, "--json", "verify", &digest]));
+    assert_eq!(code, 0);
+    assert!(out.contains("\"ok\""), "{out}");
+
+    // Offline maintenance needs the store lock: refused while the server runs.
+    let root = dir
+        .path()
+        .join("store")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let cfg = dir.path().join("server.toml");
+    std::fs::write(&cfg, format!("[storage]\nroot = \"{root}\"\n")).unwrap();
+    let (code, _, err) = run(bin().args(["gc", "--offline"]).arg(&cfg));
+    assert_eq!(code, 4, "{err}");
+    srv.shutdown().await.unwrap();
+
+    let (code, out, err) = run(bin().args(["--json", "scrub", "--offline"]).arg(&cfg));
+    assert_eq!(code, 0, "{err}");
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(
+        (v["scanned"].as_u64(), v["completed_cycle"].as_bool()),
+        (Some(1), Some(true))
+    );
+    let (code, out, err) = run(bin().args(["--json", "gc", "--offline"]).arg(&cfg));
+    assert_eq!(code, 0, "{err}");
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(
+        v["deleted_blobs"], 0,
+        "fresh blob is inside the grace period"
+    );
+}

@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::Router;
-use axum::routing::get;
-use cache_storage::{StorageError, Store};
+use axum::routing::{get, post};
+use cache_storage::{GcOptions, StorageError, Store};
 use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, oneshot, watch};
@@ -82,7 +82,14 @@ pub fn router(state: AppState) -> Router {
                 .put(routes::put_action)
                 .delete(routes::delete_action),
         )
+        .route(
+            "/v1/namespaces/{ns}/blobs/{hash}/{size}/verify",
+            post(routes::verify_blob),
+        )
         .route("/v1/admin/stats", get(routes::stats))
+        .route("/v1/admin/gc", post(routes::admin_gc))
+        .route("/v1/admin/scrub", post(routes::admin_scrub))
+        .route("/v1/admin/reconcile", post(routes::admin_reconcile))
         .fallback(routes::not_found)
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(&state),
@@ -208,15 +215,61 @@ async fn serve(
     Ok(())
 }
 
+/// An interval whose first tick is one period from now (or never, if 0).
+fn schedule(secs: u64) -> Option<tokio::time::Interval> {
+    (secs > 0).then(|| {
+        let period = Duration::from_secs(secs);
+        let mut i = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+        i.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        i
+    })
+}
+
+async fn tick(i: &mut Option<tokio::time::Interval>) {
+    match i {
+        Some(i) => {
+            i.tick().await;
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
+
+/// Access-time flushing plus the GC and scrub schedulers. A GC pass already
+/// running (for example an admin request) makes the scheduled one skip.
 fn spawn_background(app: AppState, mut stopping: watch::Receiver<bool>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut flush = tokio::time::interval(Duration::from_secs(10));
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut gc = schedule(app.gc.interval_secs);
+        let mut scrub = schedule(app.gc.scrub_interval_secs);
         loop {
             tokio::select! {
                 _ = flush.tick() => {
                     if let Err(e) = app.store.flush_access().await {
                         tracing::warn!(error = %e, "access-time flush failed");
+                    }
+                }
+                _ = tick(&mut gc) => {
+                    let opts = GcOptions {
+                        dry_run: false,
+                        max_deletions: app.gc.max_deletions_per_run,
+                        reserve_bytes: 0,
+                    };
+                    match app.store.try_gc(opts).await {
+                        Ok(Some(r)) if r.deleted_blobs + r.evicted_actions + r.expired_actions > 0 => {
+                            tracing::info!(report = ?r, "scheduled gc");
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!(error = %e, "scheduled gc failed"),
+                    }
+                }
+                _ = tick(&mut scrub) => {
+                    match app.store.scrub(false, app.gc.scrub_max_blobs_per_run).await {
+                        Ok(r) if r.corrupt + r.missing > 0 => {
+                            tracing::warn!(report = ?r, "scheduled scrub found damaged blobs");
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!(error = %e, "scheduled scrub failed"),
                     }
                 }
                 _ = stopping.changed() => break,

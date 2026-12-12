@@ -4,8 +4,10 @@
 #   1. cold build in workspace ws1 (miss: compile + upload)
 #   2. warm build in an isolated workspace ws2 (hit: verified restore)
 #   3. changed input in ws2 (miss: new key)
-#   4. corrupted blob on the server (verified miss -> local rebuild)
-#   5. server stopped (bypass -> local build)
+#   4. corrupted blob on the server (verified miss -> server re-check
+#      quarantines it -> local rebuild -> republish)
+#   5. warm hit again in a fresh workspace (the cache repaired itself)
+#   6. server stopped (bypass -> local build)
 #
 # The downstream self-test runs after every step, hit or miss.
 # Requires bash (Git Bash on Windows), rustc and cargo. Everything is written
@@ -62,7 +64,7 @@ workspace() {
 field() { sed -n "s/.*\"$2\":\(\"[^\"]*\"\|[0-9.]*\).*/\1/p" "$1" | tr -d '"'; }
 
 : >"$WORK/reports.jsonl"
-printf '%-28s %-7s %10s %10s %10s %10s\n' step result total_ms build_ms restore_ms down_bytes | tee "$WORK/summary.txt"
+printf '%-28s %-7s %10s %10s %10s %10s %s\n' step result total_ms build_ms restore_ms down_bytes published | tee "$WORK/summary.txt"
 step() {
   local name="$1" ws="$2"
   shift 2
@@ -73,14 +75,15 @@ step() {
   test_out="$("$ws/out/fixture$EXE" --self-test)"
   [ "$test_out" = "self-test ok" ] || { echo "self-test failed in $name" >&2; exit 1; }
   printf '{"step":"%s",%s\n' "$name" "$(tail -c +2 "$report")" >>"$WORK/reports.jsonl"
-  printf '%-28s %-7s %10.1f %10.1f %10.1f %10s\n' "$name" "$(field "$report" result)" \
+  printf '%-28s %-7s %10.1f %10.1f %10.1f %10s %s\n' "$name" "$(field "$report" result)" \
     "$(field "$report" total_ms)" "$(field "$report" build_ms)" "$(field "$report" restore_ms)" \
-    "$(field "$report" downloaded_bytes)" | tee -a "$WORK/summary.txt"
+    "$(field "$report" downloaded_bytes)" "$(field "$report" published)" | tee -a "$WORK/summary.txt"
 }
 
 WS1="$(workspace ws1)"
 WS2="$(workspace ws2)"
 WS3="$(workspace ws3)"
+WS4="$(workspace ws4)"
 
 step 1-cold-ws1 "$WS1"
 step 2-warm-isolated-ws2 "$WS2"
@@ -92,10 +95,11 @@ HASH="$("$BIN" --json digest "$(native "$WS1/out/fixture$EXE")" | sed -n 's/.*"h
 BLOB="$WORK/store/cas/1/${HASH:0:2}/${HASH:2:2}/$HASH"
 printf 'X' | dd of="$BLOB" bs=1 seek=4096 conv=notrunc status=none
 step 4-corrupt-blob-ws3 "$WS3"
+step 5-repaired-hit-ws4 "$WS4"
 
 kill "$SERVER_PID"
 wait "$SERVER_PID" 2>/dev/null || true
-step 5-server-down-ws1 "$WS1"
+step 6-server-down-ws1 "$WS1"
 
 echo
 echo "reports: $WORK/reports.jsonl"

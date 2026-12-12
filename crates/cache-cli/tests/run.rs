@@ -255,8 +255,20 @@ async fn corrupted_or_mismatched_cache_entries_trigger_a_correct_rebuild() {
         "{:?}",
         r.warnings
     );
+    assert!(
+        r.warnings.iter().any(|w| w.contains("quarantined")),
+        "server re-check: {:?}",
+        r.warnings
+    );
     assert!(r.build_ms > 0.0);
     self_test(&ws2);
+    // The server confirmed the damage, so the rebuilt result was republished
+    // and the next run is a verified hit again.
+    assert_eq!(r.published, "created", "{r:?}");
+    let ws2b = workspace(dir.path(), "ws2b");
+    let (code, r) = run(s, &ws2b, &[]);
+    assert_eq!((code, r.result.as_str()), (0, "hit"), "{r:?}");
+    self_test(&ws2b);
 
     // A manifest that lists undeclared outputs is never restored.
     let ws3 = workspace(dir.path(), "ws3");

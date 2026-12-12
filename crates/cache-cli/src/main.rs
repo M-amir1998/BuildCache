@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, anyhow};
 use cache_client::{CacheClient, ClientConfig, ClientError};
+use cache_core::protocol::VerifyOutcome;
 use cache_core::{ActionKey, ActionResult, Digest, DigestHasher, Namespace};
 use clap::{Parser, Subcommand};
 use serde_json::json;
@@ -89,6 +90,34 @@ enum Cmd {
     },
     /// Server statistics (admin scope).
     Stats,
+    /// Run one garbage-collection pass (admin scope).
+    Gc {
+        /// Report what would be removed without changing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Operate on a stopped server's store directly instead of over HTTP.
+        #[arg(long, value_name = "SERVER_TOML")]
+        offline: Option<PathBuf>,
+    },
+    /// Re-hash stored blobs, quarantining corrupt ones (admin scope).
+    Scrub {
+        #[arg(long)]
+        dry_run: bool,
+        /// Blobs to check in this pass; the next pass resumes after them.
+        #[arg(long)]
+        max_blobs: Option<usize>,
+        #[arg(long, value_name = "SERVER_TOML")]
+        offline: Option<PathBuf>,
+    },
+    /// Remove orphan blob files and entries whose file is missing (admin scope).
+    Reconcile {
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long, value_name = "SERVER_TOML")]
+        offline: Option<PathBuf>,
+    },
+    /// Ask the server to re-hash one blob (exit 5 if it was corrupt, 3 if missing).
+    Verify { digest: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -284,14 +313,125 @@ async fn dispatch(cli: Cli) -> Result<u8, Failure> {
             init_logging(false, "warn");
             let c = g.client(None, None)?;
             let v = c.admin_get("/v1/admin/stats").await?;
-            print_result(
-                &g,
-                v.clone(),
-                &serde_json::to_string_pretty(&v).unwrap_or_default(),
-            );
+            print_json(&g, &v);
             Ok(Exit::Ok as u8)
         }
+        Cmd::Gc { dry_run, offline } => {
+            init_logging(false, "warn");
+            let v = match offline {
+                Some(cfg) => {
+                    let (store, max) = offline_store(&cfg).await?;
+                    let opts = cache_storage::GcOptions {
+                        dry_run,
+                        max_deletions: max,
+                        reserve_bytes: 0,
+                    };
+                    serde_json::to_value(store.gc(opts).await.map_err(storage_failure)?)?
+                }
+                None => {
+                    let c = g.client(None, None)?;
+                    c.admin_post(&format!("/v1/admin/gc?dry_run={dry_run}"))
+                        .await?
+                }
+            };
+            print_json(&g, &v);
+            Ok(Exit::Ok as u8)
+        }
+        Cmd::Scrub {
+            dry_run,
+            max_blobs,
+            offline,
+        } => {
+            init_logging(false, "warn");
+            let v = match offline {
+                Some(cfg) => {
+                    let (store, _) = offline_store(&cfg).await?;
+                    // Offline there is no request bound: scan everything by default.
+                    let max = max_blobs.unwrap_or(usize::MAX);
+                    serde_json::to_value(store.scrub(dry_run, max).await.map_err(storage_failure)?)?
+                }
+                None => {
+                    let c = g.client(None, None)?;
+                    let mut path = format!("/v1/admin/scrub?dry_run={dry_run}");
+                    if let Some(n) = max_blobs {
+                        path.push_str(&format!("&max_blobs={n}"));
+                    }
+                    c.admin_post(&path).await?
+                }
+            };
+            print_json(&g, &v);
+            let damaged = v["corrupt"].as_u64().unwrap_or(0) + v["missing"].as_u64().unwrap_or(0);
+            Ok(if damaged > 0 {
+                Exit::Integrity
+            } else {
+                Exit::Ok
+            } as u8)
+        }
+        Cmd::Reconcile { dry_run, offline } => {
+            init_logging(false, "warn");
+            let v = match offline {
+                Some(cfg) => {
+                    let (store, _) = offline_store(&cfg).await?;
+                    serde_json::to_value(store.reconcile(dry_run).await.map_err(storage_failure)?)?
+                }
+                None => {
+                    let c = g.client(None, None)?;
+                    c.admin_post(&format!("/v1/admin/reconcile?dry_run={dry_run}"))
+                        .await?
+                }
+            };
+            print_json(&g, &v);
+            Ok(Exit::Ok as u8)
+        }
+        Cmd::Verify { digest } => {
+            init_logging(false, "warn");
+            let c = g.client(None, None)?;
+            let d = Digest::parse(&digest).map_err(|e| Failure(Exit::Invalid, e.into()))?;
+            let outcome = c.verify_blob(&d).await?;
+            let label = serde_json::to_value(outcome)?;
+            let text = label.as_str().unwrap_or("unknown").to_owned();
+            print_result(
+                &g,
+                json!({ "digest": d.to_string(), "outcome": label }),
+                &format!("{d} {text}"),
+            );
+            Ok(match outcome {
+                VerifyOutcome::Ok => Exit::Ok,
+                VerifyOutcome::Corrupt => Exit::Integrity,
+                VerifyOutcome::Missing => Exit::Miss,
+            } as u8)
+        }
     }
+}
+
+fn print_json(g: &Globals, v: &serde_json::Value) {
+    print_result(
+        g,
+        v.clone(),
+        &serde_json::to_string_pretty(v).unwrap_or_default(),
+    );
+}
+
+fn storage_failure(e: cache_storage::StorageError) -> Failure {
+    let code = match e {
+        cache_storage::StorageError::Locked(_) => Exit::Unavailable,
+        _ => Exit::Error,
+    };
+    Failure(code, e.into())
+}
+
+/// Open a stopped server's store for offline maintenance. Fails (exit 4)
+/// while the server holds the store lock.
+async fn offline_store(cfg: &Path) -> Result<(cache_storage::Store, usize), Failure> {
+    let cfg = cache_server::config::ServerConfig::from_file(cfg)
+        .map_err(|e| Failure(Exit::Invalid, e.into()))?;
+    let max = cfg.gc.max_deletions_per_run;
+    let store_cfg = cfg.store_config();
+    let (store, _) = tokio::task::spawn_blocking(move || cache_storage::Store::open(store_cfg))
+        .await
+        .map_err(|e| Failure(Exit::Error, anyhow!("store open task failed: {e}")))?
+        .map_err(storage_failure)?;
+    Ok((store, max))
 }
 
 pub(crate) fn print_result(g: &Globals, json_value: serde_json::Value, human: &str) {

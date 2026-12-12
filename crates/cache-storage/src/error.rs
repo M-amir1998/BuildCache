@@ -18,6 +18,8 @@ pub enum StorageError {
     DigestMismatch { expected: Digest, actual: Digest },
     #[error("insufficient storage: need {needed} bytes, {available} available")]
     InsufficientStorage { needed: u64, available: u64 },
+    #[error("namespace quota exceeded: need {needed} bytes, {available} available")]
+    NamespaceQuotaExceeded { needed: u64, available: u64 },
     #[error("{} referenced blob(s) are missing", .0.len())]
     MissingBlobs(Vec<Digest>),
     #[error("action already has a different result (existing manifest {existing})")]

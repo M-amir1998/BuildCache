@@ -30,11 +30,23 @@ digest encoding, manifest format and auth conventions differ.
 | `GET  /v1/namespaces/{ns}/actions/{key}` | read | 200 `ActionEntry` | 404 on miss (incl. expired or broken entries) |
 | `PUT  /v1/namespaces/{ns}/actions/{key}` | write | 201 created / 200 unchanged | Body: `ActionResult` JSON |
 | `DELETE /v1/namespaces/{ns}/actions/{key}` | write | 204 | Explicit invalidation |
+| `POST /v1/namespaces/{ns}/blobs/{hash}/{size}/verify` | read | 200 `{"digest","outcome"}` | Server re-hashes the blob: `ok`, `corrupt` (quarantined, actions invalidated) or `missing` |
 | `GET /v1/admin/stats` | admin | 200 | Counts and byte totals |
+| `POST /v1/admin/gc?dry_run=` | admin | 200 report | One GC pass (expire, evict, collect) |
+| `POST /v1/admin/scrub?dry_run=&max_blobs=` | admin | 200 report | Re-hash up to `max_blobs` (default `gc.scrub_max_blobs_per_run`, max 100 000) |
+| `POST /v1/admin/reconcile?dry_run=` | admin | 200 report | Remove orphan files and rows whose file is missing |
 
 `PUT` of an existing blob still reads and verifies the whole body: the server
 never vouches for bytes it has not seen. Clients should `HEAD` first and skip
 uploads that are already present.
+
+`verify` needs only read scope: it cannot remove good data, because the
+server acts on its own re-hash, not on the caller's report.
+
+When an upload is refused before its body is read (`507`) or a manifest is
+over the limit (`413`), the server reads and discards the rest of the body
+(at most the declared blob size or 8 MiB, and at most 5 s) before replying,
+so the client sees the status code rather than a connection reset.
 
 ## Status codes and retry rules
 

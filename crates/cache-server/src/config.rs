@@ -193,6 +193,10 @@ pub struct GcSection {
     pub interval_secs: u64,
     /// Upper bound on blobs deleted per GC pass.
     pub max_deletions_per_run: usize,
+    /// Re-hash a bounded slice of the store every N seconds; 0 disables.
+    pub scrub_interval_secs: u64,
+    /// Blobs re-hashed per scheduled scrub pass (the next pass resumes).
+    pub scrub_max_blobs_per_run: usize,
 }
 
 impl Default for GcSection {
@@ -200,6 +204,8 @@ impl Default for GcSection {
         GcSection {
             interval_secs: 300,
             max_deletions_per_run: 10_000,
+            scrub_interval_secs: 3600,
+            scrub_max_blobs_per_run: 256,
         }
     }
 }

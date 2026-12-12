@@ -177,7 +177,7 @@ async fn namespace_quota_is_enforced() {
     put(&s, "a", &[1u8; 8]).await.unwrap();
     assert!(matches!(
         put(&s, "a", &[2u8; 8]).await,
-        Err(StorageError::InsufficientStorage { .. })
+        Err(StorageError::NamespaceQuotaExceeded { .. })
     ));
     put(&s, "b", &[2u8; 8]).await.unwrap();
 }
@@ -631,4 +631,370 @@ async fn actions_survive_reopen() {
             .manifest,
         m
     );
+}
+
+// --------------------------------------------------------------------- gc
+
+use std::sync::atomic::{AtomicI64, Ordering as AtomicOrdering};
+
+use crate::gc::{GcOptions, VerifyOutcome};
+
+pub(crate) fn open_clock(c: StoreConfig) -> (Store, Arc<AtomicI64>) {
+    let now = Arc::new(AtomicI64::new(1_000_000));
+    let n2 = Arc::clone(&now);
+    let (s, _) =
+        Store::open_with_clock(c, Arc::new(move || n2.load(AtomicOrdering::SeqCst))).unwrap();
+    (s, now)
+}
+
+fn gc_cfg(dir: &Path) -> StoreConfig {
+    let mut c = cfg(dir);
+    c.unreferenced_grace_secs = 60;
+    c
+}
+
+fn dry() -> GcOptions {
+    GcOptions {
+        dry_run: true,
+        ..GcOptions::default()
+    }
+}
+
+#[tokio::test]
+async fn gc_collects_only_old_unreferenced_blobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, now) = open_clock(gc_cfg(dir.path()));
+    put(&s, "main", b"referenced").await.unwrap();
+    put(&s, "main", b"garbage").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"referenced")]))
+        .await
+        .unwrap();
+    now.fetch_add(30, AtomicOrdering::SeqCst);
+    put(&s, "main", b"fresh").await.unwrap();
+    now.fetch_add(40, AtomicOrdering::SeqCst); // garbage is 70 s old, fresh 40 s
+
+    let d = s.gc(dry()).await.unwrap();
+    assert_eq!(
+        (d.candidate_blobs, d.candidate_bytes, d.deleted_blobs),
+        (1, 7, 0)
+    );
+    assert_eq!(s.stats().await.unwrap().blobs, 3, "dry run mutates nothing");
+
+    let r = s.gc(GcOptions::default()).await.unwrap();
+    assert_eq!((r.deleted_blobs, r.deleted_bytes), (1, 7));
+    assert!(read_all(&s, "main", Digest::of(b"garbage")).await.is_none());
+    assert!(read_all(&s, "main", Digest::of(b"fresh")).await.is_some());
+    assert!(s.get_action(&ns("main"), key(1)).await.unwrap().is_some());
+    // Referenced blobs survive no matter how old.
+    now.fetch_add(1_000_000, AtomicOrdering::SeqCst);
+    s.gc(GcOptions::default()).await.unwrap();
+    assert!(
+        read_all(&s, "main", Digest::of(b"referenced"))
+            .await
+            .is_some()
+    );
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 10);
+    assert_eq!(s.counters().gc_deleted_blobs, 2);
+}
+
+#[tokio::test]
+async fn expired_actions_release_their_blobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = gc_cfg(dir.path());
+    c.action_ttl_secs = Some(100);
+    let (s, now) = open_clock(c);
+    put(&s, "main", b"out").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"out")]))
+        .await
+        .unwrap();
+    now.fetch_add(101, AtomicOrdering::SeqCst);
+    let r = s.gc(GcOptions::default()).await.unwrap();
+    assert_eq!(r.expired_actions, 1);
+    assert_eq!(r.deleted_blobs, 1);
+    assert_eq!(s.stats().await.unwrap().actions, 0);
+}
+
+#[tokio::test]
+async fn lru_eviction_runs_above_high_water_down_to_low_water() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = gc_cfg(dir.path());
+    c.capacity_bytes = 1000;
+    c.max_blob_bytes = 400;
+    c.high_water = 0.8;
+    c.low_water = 0.5;
+    let (s, now) = open_clock(c);
+    for i in 0..3u8 {
+        let data = vec![i; 300];
+        put(&s, "main", &data).await.unwrap();
+        s.put_action(&ns("main"), key(i), manifest(&[("o", &data)]))
+            .await
+            .unwrap();
+        now.fetch_add(10, AtomicOrdering::SeqCst);
+    }
+    now.fetch_add(1000, AtomicOrdering::SeqCst);
+    let d = s.gc(dry()).await.unwrap();
+    assert_eq!((d.evicted_actions, d.candidate_bytes), (2, 600));
+    assert_eq!(s.stats().await.unwrap().actions, 3);
+    let r = s.gc(GcOptions::default()).await.unwrap();
+    assert_eq!(
+        (r.evicted_actions, r.deleted_bytes, r.used_bytes_after),
+        (2, 600, 300)
+    );
+    // The most recently used entry survives.
+    assert!(s.get_action(&ns("main"), key(2)).await.unwrap().is_some());
+    assert!(s.get_action(&ns("main"), key(0)).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn active_reader_is_never_cut_off_by_gc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, now) = open_clock(gc_cfg(dir.path()));
+    let data = vec![42u8; 100_000];
+    put(&s, "main", &data).await.unwrap();
+    now.fetch_add(1000, AtomicOrdering::SeqCst);
+    let mut reader = s
+        .open_blob(&ns("main"), Digest::of(&data))
+        .await
+        .unwrap()
+        .unwrap();
+    s.flush_access().await.unwrap();
+    now.fetch_add(1000, AtomicOrdering::SeqCst);
+    let r = s.gc(GcOptions::default()).await.unwrap();
+    assert_eq!((r.deleted_blobs, r.skipped_pinned), (0, 1));
+    let mut got = Vec::new();
+    reader.read_to_end(&mut got).await.unwrap();
+    assert_eq!(got, data);
+    drop(reader);
+    let r = s.gc(GcOptions::default()).await.unwrap();
+    assert_eq!(r.deleted_blobs, 1);
+}
+
+#[tokio::test]
+async fn upload_resurrects_a_blob_claimed_by_gc() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let d = Digest::of(b"contested");
+    put(&s, "main", b"contested").await.unwrap();
+    let id = s.ns_id(&ns("main")).await.unwrap().unwrap();
+    // GC has marked the blob but not yet deleted it.
+    s.inner
+        .db
+        .write(|c| Ok(c.execute("UPDATE blobs SET state = 1", [])?))
+        .unwrap();
+    assert!(
+        read_all(&s, "main", d).await.is_none(),
+        "marked blobs are invisible"
+    );
+    assert!(matches!(
+        s.put_action(&ns("main"), key(1), manifest(&[("o", b"contested")]))
+            .await,
+        Err(StorageError::MissingBlobs(_))
+    ));
+    // A concurrent upload of the same content wins the stripe first.
+    assert_eq!(
+        put(&s, "main", b"contested").await.unwrap(),
+        PutOutcome::Created
+    );
+    assert!(
+        !s.inner.delete_claimed_blob(id, &d.hash).unwrap(),
+        "GC must skip it"
+    );
+    assert_eq!(read_all(&s, "main", d).await.unwrap(), b"contested");
+    assert_eq!(
+        s.stats().await.unwrap().physical_bytes,
+        9,
+        "no double counting"
+    );
+}
+
+#[tokio::test]
+async fn full_cache_triggers_gc_for_new_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = gc_cfg(dir.path());
+    c.capacity_bytes = 1000;
+    c.max_blob_bytes = 600;
+    let (s, now) = open_clock(c);
+    put(&s, "main", &[1u8; 450]).await.unwrap();
+    put(&s, "main", &[2u8; 450]).await.unwrap();
+    now.fetch_add(1000, AtomicOrdering::SeqCst);
+    put(&s, "main", &[3u8; 500]).await.unwrap();
+    let st = s.stats().await.unwrap();
+    assert!(st.physical_bytes <= 1000, "{st:?}");
+    assert!(
+        read_all(&s, "main", Digest::of(&[3u8; 500]))
+            .await
+            .is_some()
+    );
+    // When nothing is collectable the upload is refused, not over-committed.
+    let r = put(&s, "main", &[4u8; 600]).await;
+    assert!(
+        matches!(r, Err(StorageError::InsufficientStorage { .. })),
+        "{r:?}"
+    );
+}
+
+#[tokio::test]
+async fn pending_deletions_are_finished_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Digest::of(b"half deleted");
+    {
+        let s = open(dir.path());
+        put(&s, "main", b"half deleted").await.unwrap();
+        s.inner
+            .db
+            .write(|c| Ok(c.execute("UPDATE blobs SET state = 1", [])?))
+            .unwrap();
+    }
+    let (s, report) = Store::open(cfg(dir.path())).unwrap();
+    assert_eq!(report.pending_deletions_completed, 1);
+    assert_eq!(blob_rows(&s), 0);
+    assert!(!s.inner.paths.blob(1, &d.hash).exists());
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 0);
+}
+
+#[tokio::test]
+async fn scrub_quarantines_corruption_and_invalidates_actions() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"good blob").await.unwrap();
+    put(&s, "main", b"rotten blob").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"rotten blob")]))
+        .await
+        .unwrap();
+    s.put_action(&ns("main"), key(2), manifest(&[("o", b"good blob")]))
+        .await
+        .unwrap();
+    let id = s.ns_id(&ns("main")).await.unwrap().unwrap();
+    let p = s.inner.paths.blob(id, &Digest::of(b"rotten blob").hash);
+    fs::write(&p, b"rotten blub").unwrap();
+
+    let d = s.scrub(true, 100).await.unwrap();
+    assert_eq!((d.scanned, d.corrupt, d.quarantined), (2, 1, 0));
+    assert_eq!(
+        s.stats().await.unwrap().actions,
+        2,
+        "dry run mutates nothing"
+    );
+
+    let r = s.scrub(false, 100).await.unwrap();
+    assert_eq!((r.corrupt, r.quarantined), (1, 1));
+    assert!(r.completed_cycle);
+    assert!(s.get_action(&ns("main"), key(1)).await.unwrap().is_none());
+    assert!(s.get_action(&ns("main"), key(2)).await.unwrap().is_some());
+    assert_eq!(fs::read_dir(&s.inner.paths.quarantine).unwrap().count(), 1);
+    // A fresh upload restores a clean copy.
+    assert_eq!(
+        put(&s, "main", b"rotten blob").await.unwrap(),
+        PutOutcome::Created
+    );
+    assert_eq!(
+        s.verify_blob(&ns("main"), Digest::of(b"rotten blob"))
+            .await
+            .unwrap(),
+        VerifyOutcome::Ok
+    );
+    assert!(s.counters().corruption_events >= 1);
+}
+
+#[tokio::test]
+async fn bounded_scrub_resumes_where_it_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    for i in 0..5u8 {
+        put(&s, "main", &[i; 10]).await.unwrap();
+    }
+    let a = s.scrub(false, 2).await.unwrap();
+    let b = s.scrub(false, 2).await.unwrap();
+    let c = s.scrub(false, 2).await.unwrap();
+    assert_eq!((a.scanned, b.scanned, c.scanned), (2, 2, 1));
+    assert!(!a.completed_cycle && !b.completed_cycle && c.completed_cycle);
+}
+
+#[tokio::test]
+async fn duplicate_upload_repairs_same_length_corruption() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"exact bytes").await.unwrap();
+    let id = s.ns_id(&ns("main")).await.unwrap().unwrap();
+    let p = s.inner.paths.blob(id, &Digest::of(b"exact bytes").hash);
+    fs::write(&p, b"EXACT BYTES").unwrap();
+    assert_eq!(
+        put(&s, "main", b"exact bytes").await.unwrap(),
+        PutOutcome::Created
+    );
+    assert_eq!(fs::read(&p).unwrap(), b"exact bytes");
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 11);
+}
+
+#[tokio::test]
+async fn verify_reports_and_handles_each_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"verify me").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"verify me")]))
+        .await
+        .unwrap();
+    let d = Digest::of(b"verify me");
+    assert_eq!(
+        s.verify_blob(&ns("main"), d).await.unwrap(),
+        VerifyOutcome::Ok
+    );
+    assert_eq!(
+        s.verify_blob(&ns("main"), Digest::of(b"nope"))
+            .await
+            .unwrap(),
+        VerifyOutcome::Missing
+    );
+    let id = s.ns_id(&ns("main")).await.unwrap().unwrap();
+    fs::write(s.inner.paths.blob(id, &d.hash), b"verify mE").unwrap();
+    assert_eq!(
+        s.verify_blob(&ns("main"), d).await.unwrap(),
+        VerifyOutcome::Corrupt
+    );
+    assert!(s.get_action(&ns("main"), key(1)).await.unwrap().is_none());
+    assert_eq!(s.stat_blob(&ns("main"), d).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn reconcile_removes_orphans_and_dangling_rows_only_inside_cas() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "main", b"kept").await.unwrap();
+    put(&s, "main", b"lost").await.unwrap();
+    s.put_action(&ns("main"), key(1), manifest(&[("o", b"lost")]))
+        .await
+        .unwrap();
+    let id = s.ns_id(&ns("main")).await.unwrap().unwrap();
+    fs::remove_file(s.inner.paths.blob(id, &Digest::of(b"lost").hash)).unwrap();
+    let orphan = Digest::of(b"orphan");
+    let op = s.inner.paths.blob(id, &orphan.hash);
+    fs::create_dir_all(op.parent().unwrap()).unwrap();
+    fs::write(&op, b"orphan").unwrap();
+    let stray = s.inner.paths.cas.join(id.to_string()).join("README.txt");
+    fs::write(&stray, b"not ours to delete").unwrap();
+    let outside = dir.path().join("outside.txt");
+    fs::write(&outside, b"user file").unwrap();
+
+    let d = s.reconcile(true).await.unwrap();
+    assert_eq!(
+        (d.orphan_files, d.missing_files, d.unknown_files),
+        (1, 1, 1)
+    );
+    assert!(op.exists());
+    let r = s.reconcile(false).await.unwrap();
+    assert_eq!(
+        (
+            r.orphan_files_removed,
+            r.rows_removed,
+            r.actions_invalidated
+        ),
+        (1, 1, 1)
+    );
+    assert!(!op.exists());
+    assert!(
+        stray.exists() && outside.exists(),
+        "unknown and outside files untouched"
+    );
+    assert!(read_all(&s, "main", Digest::of(b"kept")).await.is_some());
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 4);
 }
