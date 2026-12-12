@@ -1,0 +1,41 @@
+# Build outputs
+/target/
+**/*.rs.bk
+*.pdb
+
+# Local cache stores, databases and runtime state
+/data/
+/.buildcache/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.part
+*.lock.tmp
+
+# Benchmark and demo raw outputs (compact summaries live in docs/benchmarks)
+/bench-results/
+/demo-work/
+/examples/fixture/out/
+/examples/fixture/.buildcache-*
+
+# Secrets and local environment
+.env
+.env.*
+*.token
+*.pem
+*.key
+/configs/local*.toml
+!/configs/*.example.toml
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python tooling for asset generation
+__pycache__/
+*.pyc
+.venv/

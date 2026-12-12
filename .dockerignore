@@ -1,0 +1,14 @@
+target
+.git
+data
+bench-results
+demo-work
+docs/assets
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+*.token
+*.pem
+*.key

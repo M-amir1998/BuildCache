@@ -1,0 +1,4 @@
+# Conservative defaults for a 16 GB RAM development machine.
+# Override with CARGO_BUILD_JOBS if you have more headroom.
+[build]
+jobs = 2

@@ -1,0 +1,22 @@
+[package]
+name = "cache-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cache-core = { version = "0.1.0", path = "../cache-core" }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt", "fs", "io-util", "sync", "macros", "time"] }
+tracing = "0.1.44"
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros"] }

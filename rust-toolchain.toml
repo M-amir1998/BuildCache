@@ -1,0 +1,8 @@
+# Verified with Rust 1.95.0 (stable, x86_64-pc-windows-msvc).
+# The minimum supported version is enforced through `rust-version` in Cargo.toml.
+# The channel is `stable` rather than an exact version so that rustup does not
+# download a second, duplicate toolchain on machines that already track stable.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
