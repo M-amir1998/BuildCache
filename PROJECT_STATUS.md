@@ -20,7 +20,7 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 |---|---|---|
 | 1 | Bootstrap workspace | implemented, tested |
 | 2 | Digests and canonical action keys | implemented, tested |
-| 3 | Durable CAS blob store | planned |
+| 3 | Durable CAS blob store | implemented, tested |
 | 4 | Transactional action manifests | planned |
 | 5 | Bounded HTTP API | planned |
 | 6 | Verified client and CLI | planned |
@@ -36,6 +36,7 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 
 - `cargo build --workspace` — success (smoke build of full dependency set).
 - `cargo test -p cache-core` — 27 passed (digest vectors, path policy, manifests, action keys, property tests).
+- `cargo test -p cache-storage` — 16 passed (round trip, empty blob, mismatch, duplicate, isolation, quotas, reopen + lock, schema refusal, temp cleanup, orphan adoption, repair, 32-way same-digest race, 300 concurrent uploads, cancellation).
 
 ## Decisions made without user guidance
 

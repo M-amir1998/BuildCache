@@ -1,0 +1,394 @@
+//! Storage tests. Everything runs in temp directories; no network.
+
+use std::sync::Arc;
+
+use cache_core::{Digest, Namespace};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::*;
+
+pub(crate) fn ns(s: &str) -> Namespace {
+    Namespace::new(s).unwrap()
+}
+
+pub(crate) fn cfg(dir: &Path) -> StoreConfig {
+    let mut c = StoreConfig::new(dir.join("store"));
+    c.capacity_bytes = 64 << 20;
+    c.max_blob_bytes = 8 << 20;
+    c
+}
+
+pub(crate) fn open(dir: &Path) -> Store {
+    Store::open(cfg(dir)).unwrap().0
+}
+
+pub(crate) async fn put(store: &Store, n: &str, data: &[u8]) -> Result<PutOutcome> {
+    store.put_blob(&ns(n), Digest::of(data), data).await
+}
+
+pub(crate) async fn read_all(store: &Store, n: &str, d: Digest) -> Option<Vec<u8>> {
+    let mut r = store.open_blob(&ns(n), d).await.unwrap()?;
+    let mut v = Vec::new();
+    r.read_to_end(&mut v).await.unwrap();
+    Some(v)
+}
+
+pub(crate) fn tmp_files(store: &Store) -> usize {
+    fs::read_dir(&store.inner.paths.tmp).unwrap().count()
+}
+
+pub(crate) fn reserved(store: &Store) -> u64 {
+    store.inner.accounting.lock().unwrap().reserved
+}
+
+pub(crate) fn blob_rows(store: &Store) -> u64 {
+    store
+        .inner
+        .db
+        .read(|c| Ok(c.query_row("SELECT COUNT(*) FROM blobs", [], |r| r.get(0))?))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn round_trip_including_empty_blob() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    for data in [&b""[..], b"hello", &vec![7u8; 300_000]] {
+        let d = Digest::of(data);
+        assert_eq!(put(&s, "main", data).await.unwrap(), PutOutcome::Created);
+        assert_eq!(read_all(&s, "main", d).await.unwrap(), data);
+        assert_eq!(
+            s.stat_blob(&ns("main"), d).await.unwrap(),
+            Some(d.size_bytes)
+        );
+    }
+    assert_eq!(tmp_files(&s), 0);
+    assert_eq!(reserved(&s), 0);
+    let st = s.stats().await.unwrap();
+    assert_eq!(st.blobs, 3);
+    assert_eq!(st.physical_bytes, 5 + 300_000);
+}
+
+#[tokio::test]
+async fn mismatched_uploads_publish_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let n = ns("main");
+    let claimed = Digest::of(b"expected");
+
+    let wrong = s
+        .put_blob(&n, Digest::new(claimed.hash, 8), &b"unexpect"[..])
+        .await;
+    assert!(
+        matches!(wrong, Err(StorageError::DigestMismatch { .. })),
+        "{wrong:?}"
+    );
+    let short = s.put_blob(&n, claimed, &b"expect"[..]).await;
+    assert!(
+        matches!(short, Err(StorageError::LengthMismatch { .. })),
+        "{short:?}"
+    );
+    let long = s.put_blob(&n, claimed, &b"expected-and-more"[..]).await;
+    assert!(
+        matches!(long, Err(StorageError::LengthMismatch { .. })),
+        "{long:?}"
+    );
+
+    assert_eq!(blob_rows(&s), 0);
+    assert_eq!(tmp_files(&s), 0);
+    assert_eq!(reserved(&s), 0);
+    assert!(!s.inner.paths.blob(1, &claimed.hash).exists());
+    assert!(read_all(&s, "main", claimed).await.is_none());
+}
+
+#[tokio::test]
+async fn duplicate_upload_is_verified_and_idempotent() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    assert_eq!(put(&s, "main", b"abc").await.unwrap(), PutOutcome::Created);
+    assert_eq!(
+        put(&s, "main", b"abc").await.unwrap(),
+        PutOutcome::AlreadyPresent
+    );
+    // A duplicate claim with different bytes is still rejected.
+    let bad = s
+        .put_blob(&ns("main"), Digest::of(b"abc"), &b"abd"[..])
+        .await;
+    assert!(matches!(bad, Err(StorageError::DigestMismatch { .. })));
+    assert_eq!(
+        read_all(&s, "main", Digest::of(b"abc")).await.unwrap(),
+        b"abc"
+    );
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 3);
+}
+
+#[tokio::test]
+async fn namespaces_are_isolated() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    put(&s, "team-a", b"secret").await.unwrap();
+    assert!(
+        read_all(&s, "team-b", Digest::of(b"secret"))
+            .await
+            .is_none()
+    );
+    assert_eq!(
+        s.stat_blob(&ns("team-b"), Digest::of(b"secret"))
+            .await
+            .unwrap(),
+        None
+    );
+    // Same content in another namespace is stored separately.
+    assert_eq!(
+        put(&s, "team-b", b"secret").await.unwrap(),
+        PutOutcome::Created
+    );
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 12);
+}
+
+#[tokio::test]
+async fn size_limit_and_capacity_are_enforced() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = cfg(dir.path());
+    c.capacity_bytes = 100;
+    c.max_blob_bytes = 60;
+    let (s, _) = Store::open(c).unwrap();
+    let big = vec![1u8; 61];
+    assert!(matches!(
+        put(&s, "main", &big).await,
+        Err(StorageError::TooLarge { .. })
+    ));
+    put(&s, "main", &[2u8; 60]).await.unwrap();
+    let r = put(&s, "main", &[3u8; 50]).await;
+    assert!(
+        matches!(r, Err(StorageError::InsufficientStorage { .. })),
+        "{r:?}"
+    );
+    assert_eq!(reserved(&s), 0);
+    put(&s, "main", &[4u8; 40]).await.unwrap();
+}
+
+#[tokio::test]
+async fn namespace_quota_is_enforced() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = cfg(dir.path());
+    c.namespace_quota_bytes = Some(10);
+    let (s, _) = Store::open(c).unwrap();
+    put(&s, "a", &[1u8; 8]).await.unwrap();
+    assert!(matches!(
+        put(&s, "a", &[2u8; 8]).await,
+        Err(StorageError::InsufficientStorage { .. })
+    ));
+    put(&s, "b", &[2u8; 8]).await.unwrap();
+}
+
+#[tokio::test]
+async fn store_survives_reopen_and_is_exclusively_locked() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Digest::of(b"persist me");
+    {
+        let s = open(dir.path());
+        put(&s, "main", b"persist me").await.unwrap();
+        let second = Store::open(cfg(dir.path()));
+        assert!(matches!(second, Err(StorageError::Locked(_))), "{second:?}");
+    }
+    let s = open(dir.path());
+    assert_eq!(read_all(&s, "main", d).await.unwrap(), b"persist me");
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 10);
+}
+
+#[tokio::test]
+async fn newer_schema_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(open(dir.path()));
+    let db = dir.path().join("store").join("meta.db");
+    let c = rusqlite::Connection::open(&db).unwrap();
+    c.pragma_update(None, "user_version", 99).unwrap();
+    drop(c);
+    let r = Store::open(cfg(dir.path()));
+    assert!(
+        matches!(r, Err(StorageError::SchemaTooNew { found: 99, .. })),
+        "{r:?}"
+    );
+}
+
+#[tokio::test]
+async fn stale_staging_files_are_removed_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(open(dir.path()));
+    let tmp = dir.path().join("store").join("tmp");
+    fs::write(tmp.join("up-abandoned.part"), b"partial").unwrap();
+    let (s, report) = Store::open(cfg(dir.path())).unwrap();
+    assert_eq!(report.stale_temp_files_removed, 1);
+    assert_eq!(tmp_files(&s), 0);
+}
+
+#[tokio::test]
+async fn orphan_files_are_adopted_only_when_they_verify() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let id = s.ns_id_or_create(&ns("main")).await.unwrap();
+
+    // Verified orphan (as left by a crash between rename and commit).
+    let good = Digest::of(b"orphan");
+    let p = s.inner.paths.blob(id, &good.hash);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(&p, b"orphan").unwrap();
+    assert!(
+        read_all(&s, "main", good).await.is_none(),
+        "orphan must be invisible"
+    );
+    assert_eq!(
+        put(&s, "main", b"orphan").await.unwrap(),
+        PutOutcome::Created
+    );
+    assert_eq!(read_all(&s, "main", good).await.unwrap(), b"orphan");
+
+    // Corrupt orphan with the right length is replaced by the verified upload.
+    let d = Digest::of(b"genuine");
+    let p = s.inner.paths.blob(id, &d.hash);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(&p, b"corrupt").unwrap();
+    assert_eq!(
+        put(&s, "main", b"genuine").await.unwrap(),
+        PutOutcome::Created
+    );
+    assert_eq!(fs::read(&p).unwrap(), b"genuine");
+}
+
+#[tokio::test]
+async fn missing_or_truncated_file_is_a_miss_and_reupload_repairs() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let d = Digest::of(b"fragile bytes");
+    put(&s, "main", b"fragile bytes").await.unwrap();
+    let id = s.ns_id(&ns("main")).await.unwrap().unwrap();
+    let p = s.inner.paths.blob(id, &d.hash);
+
+    fs::write(&p, b"frag").unwrap();
+    assert!(read_all(&s, "main", d).await.is_none());
+    assert_eq!(s.stat_blob(&ns("main"), d).await.unwrap(), None);
+    fs::remove_file(&p).unwrap();
+    assert!(read_all(&s, "main", d).await.is_none());
+
+    assert_eq!(
+        put(&s, "main", b"fragile bytes").await.unwrap(),
+        PutOutcome::Created
+    );
+    assert_eq!(read_all(&s, "main", d).await.unwrap(), b"fragile bytes");
+    assert_eq!(
+        s.stats().await.unwrap().physical_bytes,
+        13,
+        "repair must not double count"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_identical_uploads_publish_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let data: Arc<Vec<u8>> = Arc::new((0..200_000u32).map(|i| (i % 251) as u8).collect());
+    let mut tasks = Vec::new();
+    for _ in 0..32 {
+        let s = s.clone();
+        let data = Arc::clone(&data);
+        tasks.push(tokio::spawn(async move {
+            s.put_blob(&ns("main"), Digest::of(&data), &data[..]).await
+        }));
+    }
+    let mut created = 0;
+    for t in tasks {
+        if t.await.unwrap().unwrap() == PutOutcome::Created {
+            created += 1;
+        }
+    }
+    assert_eq!(created, 1);
+    assert_eq!(blob_rows(&s), 1);
+    assert_eq!(s.stats().await.unwrap().physical_bytes, 200_000);
+    assert_eq!(tmp_files(&s), 0);
+    assert_eq!(reserved(&s), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_small_concurrent_uploads() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let mut tasks = Vec::new();
+    for i in 0..300u32 {
+        let s = s.clone();
+        tasks.push(tokio::spawn(async move {
+            let data = format!("blob-{i}").into_bytes();
+            s.put_blob(&ns("main"), Digest::of(&data), &data[..]).await
+        }));
+    }
+    for t in tasks {
+        assert_eq!(t.await.unwrap().unwrap(), PutOutcome::Created);
+    }
+    assert_eq!(blob_rows(&s), 300);
+}
+
+#[tokio::test]
+async fn cancelled_upload_cleans_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let data = vec![9u8; 100_000];
+    let d = Digest::of(&data);
+    let (mut tx, rx) = tokio::io::duplex(4096);
+    let s2 = s.clone();
+    let task = tokio::spawn(async move { s2.put_blob(&ns("main"), d, rx).await });
+    tx.write_all(&data[..10_000]).await.unwrap();
+    // Wait until the staging file exists, then cancel mid-stream.
+    for _ in 0..200 {
+        if tmp_files(&s) > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(tmp_files(&s), 1);
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    assert_eq!(tmp_files(&s), 0);
+    assert_eq!(reserved(&s), 0);
+    assert_eq!(blob_rows(&s), 0);
+}
+
+#[tokio::test]
+async fn early_eof_is_a_length_mismatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let data = vec![1u8; 50_000];
+    let (mut tx, rx) = tokio::io::duplex(1024);
+    let s2 = s.clone();
+    let task = tokio::spawn(async move { s2.put_blob(&ns("main"), Digest::of(&data), rx).await });
+    tx.write_all(&[1u8; 1000]).await.unwrap();
+    drop(tx); // EOF before the declared length
+    let r = task.await.unwrap();
+    assert!(
+        matches!(r, Err(StorageError::LengthMismatch { received: 1000, .. })),
+        "{r:?}"
+    );
+    assert_eq!(tmp_files(&s), 0);
+}
+
+#[tokio::test]
+async fn access_times_are_flushed_in_batches() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = Arc::new(std::sync::atomic::AtomicI64::new(1_000));
+    let n2 = Arc::clone(&now);
+    let (s, _) = Store::open_with_clock(
+        cfg(dir.path()),
+        Arc::new(move || n2.load(std::sync::atomic::Ordering::SeqCst)),
+    )
+    .unwrap();
+    put(&s, "main", b"x").await.unwrap();
+    now.store(2_000, std::sync::atomic::Ordering::SeqCst);
+    read_all(&s, "main", Digest::of(b"x")).await.unwrap();
+    assert!(s.flush_access().await.unwrap() >= 1);
+    let la: i64 = s
+        .inner
+        .db
+        .read(|c| Ok(c.query_row("SELECT last_access FROM blobs", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(la, 2_000);
+    assert_eq!(s.flush_access().await.unwrap(), 0);
+}

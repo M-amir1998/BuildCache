@@ -12,7 +12,8 @@ workspace = true
 
 [dependencies]
 cache-core = { version = "0.1.0", path = "../cache-core" }
-rusqlite = { version = "0.44.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }
+serde = { version = "1.0.230", features = ["derive"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["rt", "fs", "io-util", "sync", "macros", "time"] }
