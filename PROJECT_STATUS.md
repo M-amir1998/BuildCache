@@ -28,7 +28,8 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 7a | P0 follow-ups (stdout, clean_env key, docs) | verified remotely | 2c0cbe9 |
 | 8 | Quotas and safe GC | verified remotely | 59dde92 |
 | 9 | Recovery and race tests | verified remotely | 325d10d |
-| 10 | Observability | tested | (this commit) |
+| 10 | Observability | verified remotely | 939bf44 |
+| 10a | GC re-eviction and early-reject drain fixes | tested | (this commit) |
 | 11 | Benchmarks | planned | |
 | 12 | Jenkins and local CI parity | planned | |
 | 13 | Docs and visuals (P1) | planned | |
@@ -39,7 +40,7 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 
 Milestone 10 working tree:
 
-- `cargo test --workspace --locked` — 113 passed: core 28, storage 46, server 17 + access-log 1, client 11, cli 3, run 5, crash (real server kill) 2.
+- `cargo test --workspace --locked` — 115 passed (after the 10a fixes): core 28, storage 47, server 18 + access-log 1, client 11, cli 3, run 5, crash (real server kill) 2.
 - New: every metric family in docs/observability.md is exported and every exported family is documented (scrape test); the JSON access log carries request_id, op, ns, status, outcome, bytes and duration_ms and contains no token or payload bytes (separate test binary with a process-wide subscriber); `ErrorCode::as_str` matches the wire form.
 - deploy/prometheus/alerts.yml parsed with PyYAML (8 rules); deploy/grafana/buildcache-dashboard.json parsed as JSON (12 panels). Neither was loaded into Prometheus or Grafana; no alert delivery was tested.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; `cargo fmt --check` clean.

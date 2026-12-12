@@ -41,12 +41,16 @@ never vouches for bytes it has not seen. Clients should `HEAD` first and skip
 uploads that are already present.
 
 `verify` needs only read scope: it cannot remove good data, because the
-server acts on its own re-hash, not on the caller's report.
+server acts on its own re-hash, not on the caller's report. It reads the
+whole blob, so it is admitted through the download slots like a `GET`.
 
-When an upload is refused before its body is read (`507`) or a manifest is
-over the limit (`413`), the server reads and discards the rest of the body
-(at most the declared blob size or 8 MiB, and at most 5 s) before replying,
-so the client sees the status code rather than a connection reset.
+When a blob upload is refused before or while its body is read (`503`
+overloaded, `413`, a `Content-Length` that disagrees with the digest, `507`)
+or a manifest is over the limit (`413`), the server reads and discards the
+rest of the body (at most 8 MiB, or the declared blob size for `507`, and at
+most 5 s) before replying, so the client sees the status code rather than a
+connection reset. Requests refused by authentication (`401`/`403`) are not
+drained: a client with a large body may see a reset instead of the status.
 
 ## Status codes and retry rules
 

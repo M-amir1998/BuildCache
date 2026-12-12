@@ -419,6 +419,15 @@ pub async fn put_blob(
 ) -> Result<Response, ApiError> {
     let (ns, digest) = parse_blob_path(&ns, &hash, &size)?;
     principal.require(&ns, Need::Write)?;
+    // Every rejection below happens before the body is read. Each drains a
+    // bounded amount first, so the client reads the status code instead of
+    // a connection reset (which it would treat as a retryable outage).
+    let mut reader = StreamReader::new(body.into_data_stream().map_err(io::Error::other));
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    let early_drain = declared.unwrap_or(digest.size_bytes).min(MAX_DRAIN_BYTES);
     if digest.size_bytes > app.store.config().max_blob_bytes {
         app.metrics
             .blob_uploads
@@ -426,6 +435,7 @@ pub async fn put_blob(
                 outcome: "too_large",
             })
             .inc();
+        drain(&mut reader, early_drain).await;
         return Err(ApiError::new(
             ErrorCode::PayloadTooLarge,
             format!(
@@ -434,19 +444,22 @@ pub async fn put_blob(
             ),
         ));
     }
-    if let Some(cl) = headers.get(header::CONTENT_LENGTH) {
-        let declared = cl.to_str().ok().and_then(|v| v.parse::<u64>().ok());
-        if declared != Some(digest.size_bytes) {
-            return Err(ApiError::new(
-                ErrorCode::DigestMismatch,
-                "Content-Length does not match the size in the digest",
-            ));
-        }
+    if headers.contains_key(header::CONTENT_LENGTH) && declared != Some(digest.size_bytes) {
+        drain(&mut reader, early_drain).await;
+        return Err(ApiError::new(
+            ErrorCode::DigestMismatch,
+            "Content-Length does not match the size in the digest",
+        ));
     }
-    let _permit = admit(&app, &app.upload_slots, "upload_slots").await?;
+    let _permit = match admit(&app, &app.upload_slots, "upload_slots").await {
+        Ok(p) => p,
+        Err(e) => {
+            drain(&mut reader, early_drain).await;
+            return Err(e);
+        }
+    };
     let _active = GaugeGuard::new(&app.metrics.active_uploads);
 
-    let mut reader = StreamReader::new(body.into_data_stream().map_err(io::Error::other));
     let deadline = Duration::from_secs(app.limits.transfer_timeout_secs);
     let result = tokio::time::timeout(deadline, app.store.put_blob(&ns, digest, &mut reader)).await;
     if let Ok(Err(
@@ -546,6 +559,9 @@ pub async fn verify_blob(
 ) -> Result<Response, ApiError> {
     let (ns, digest) = parse_blob_path(&ns, &hash, &size)?;
     principal.require(&ns, Need::Read)?;
+    // A re-hash reads the whole blob, like a download: it takes a download
+    // slot so read-scope callers cannot tie up the storage workers with it.
+    let _permit = admit(&app, &app.download_slots, "download_slots").await?;
     let outcome = app.store.verify_blob(&ns, digest).await.inspect_err(|e| {
         record_storage_error(&app, e);
     })?;

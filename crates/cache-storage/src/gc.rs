@@ -4,8 +4,9 @@
 //!
 //! 1. **Expire** action entries whose TTL has passed.
 //! 2. **Evict** least-recently-used action entries while usage is above the
-//!    high-water mark (or an upload needs room), until the reclaimable bytes
-//!    bring usage down to the low-water mark.
+//!    high-water mark (or an upload needs room), until the unreferenced bytes
+//!    (collectable now or after their grace period) bring usage down to the
+//!    low-water mark.
 //! 3. **Collect** blobs that no action references and that have not been
 //!    accessed within the grace period. A referenced blob is never deleted,
 //!    however old (the database enforces this with a foreign key).
@@ -200,15 +201,18 @@ impl Inner {
             if target != u64::MAX {
                 // Evict one entry at a time, oldest first, counting the bytes
                 // each eviction releases (blobs it leaves unreferenced), and
-                // stop as soon as usage would reach the target. Released blobs
-                // still inside the grace period count toward the target but
-                // are only deleted by a later pass, so a burst of fresh
-                // uploads cannot make one pass evict the whole cache.
+                // stop as soon as usage would reach the target. Every
+                // unreferenced blob counts toward the target, including those
+                // still inside the grace period: they will be deleted by a
+                // later pass. Counting only blobs past the grace period here
+                // would make each pass inside the grace period (scheduled, or
+                // triggered by a full upload) evict more entries while
+                // freeing nothing.
                 let mut freeable: u64 = tx.query_row(
                     "SELECT COALESCE(SUM(size), 0) FROM blobs b
-                     WHERE state = 0 AND last_access <= ?1
+                     WHERE state = 0
                        AND NOT EXISTS (SELECT 1 FROM action_refs r WHERE r.ns_id = b.ns_id AND r.hash = b.hash)",
-                    [cutoff],
+                    [],
                     |r| r.get(0),
                 )?;
                 while used_before.saturating_sub(freeable) > target && (report.evicted_actions as usize) < max {

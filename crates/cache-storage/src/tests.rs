@@ -998,3 +998,37 @@ async fn reconcile_removes_orphans_and_dangling_rows_only_inside_cas() {
     assert!(read_all(&s, "main", Digest::of(b"kept")).await.is_some());
     assert_eq!(s.stats().await.unwrap().physical_bytes, 4);
 }
+
+#[tokio::test]
+async fn repeated_gc_inside_grace_does_not_keep_evicting() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = gc_cfg(dir.path());
+    c.capacity_bytes = 1000;
+    c.max_blob_bytes = 400;
+    c.high_water = 0.8;
+    c.low_water = 0.5;
+    let (s, now) = open_clock(c);
+    for i in 0..3u8 {
+        let data = vec![i; 300];
+        put(&s, "main", &data).await.unwrap();
+        s.put_action(&ns("main"), key(i), manifest(&[("o", &data)]))
+            .await
+            .unwrap();
+        now.fetch_add(1, AtomicOrdering::SeqCst);
+    }
+    // Everything is fresh: the first pass evicts down to the low-water mark
+    // but cannot delete yet (grace period).
+    let r1 = s.gc(GcOptions::default()).await.unwrap();
+    assert_eq!((r1.evicted_actions, r1.deleted_blobs), (2, 0), "{r1:?}");
+    // Further passes inside the grace period must not evict more entries:
+    // the released bytes are already on their way out.
+    for _ in 0..3 {
+        let r = s.gc(GcOptions::default()).await.unwrap();
+        assert_eq!(r.evicted_actions, 0, "{r:?}");
+    }
+    assert!(s.get_action(&ns("main"), key(2)).await.unwrap().is_some());
+    // Once the grace period has passed, the released blobs are deleted.
+    now.fetch_add(120, AtomicOrdering::SeqCst);
+    let r = s.gc(GcOptions::default()).await.unwrap();
+    assert_eq!((r.evicted_actions, r.deleted_bytes), (0, 600), "{r:?}");
+}

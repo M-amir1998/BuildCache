@@ -18,3 +18,6 @@ All notable changes are recorded here. The project has not published a release y
 - Structured access log (request id, operation, namespace, status, outcome, bytes, duration) with handler events inside a request span; structured GC, scrub and reconcile log lines.
 - New metrics: dedup ratio, blob verifications, scrub progress, last GC time, build info, start time; fixed-label series start at zero. Every metric is documented in docs/observability.md, enforced by a test.
 - Example Prometheus alert rules and a Grafana dashboard under deploy/ (syntax-checked only).
+- Fixed: repeated GC passes inside the grace period kept evicting action entries while freeing nothing.
+- Fixed: uploads refused at admission (503), for size or Content-Length (413/400) reached large-body clients as connection resets; the server now drains a bounded amount first.
+- `verify` is admitted through the download slots.

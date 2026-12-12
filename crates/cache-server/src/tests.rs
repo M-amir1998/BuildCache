@@ -964,3 +964,71 @@ async fn documented_metric_families_are_exported() {
     assert!(text.contains("buildcache_build_info{version=\""));
     srv.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn large_uploads_rejected_early_get_a_status_not_a_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(dir.path(), "");
+    cfg.limits.max_concurrent_uploads = 1;
+    cfg.limits.queue_timeout_ms = 50;
+    let srv = start(cfg).await.unwrap();
+    let base = srv.base_url();
+    let c = reqwest::Client::new();
+
+    // Hold the only upload slot.
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(1);
+    let stream =
+        futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) });
+    let slow_data = vec![5u8; 1000];
+    let slow_url = blob_url(&base, "main", &Digest::of(&slow_data));
+    let c2 = c.clone();
+    let slow = tokio::spawn(async move {
+        c2.put(slow_url)
+            .body(reqwest::Body::wrap_stream(stream))
+            .send()
+            .await
+    });
+    tx.send(Ok(slow_data[..10].to_vec())).await.unwrap();
+    for _ in 0..200 {
+        if srv.state.upload_slots.available_permits() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // A 900 kB upload refused at admission: the client must read the 503.
+    for i in 0..3u8 {
+        let big = vec![i; 900_000];
+        let r = c
+            .put(blob_url(&base, "main", &Digest::of(&big)))
+            .body(big)
+            .send()
+            .await
+            .expect("503 response, not a connection reset");
+        assert_eq!(r.status(), 503);
+    }
+    tx.send(Ok(slow_data[10..].to_vec())).await.unwrap();
+    drop(tx);
+    assert_eq!(slow.await.unwrap().unwrap().status(), 201);
+
+    // Size mismatch and over-limit blobs are refused before reading too.
+    let big = vec![9u8; 900_000];
+    let d = Digest::of(&big);
+    let wrong = Digest::new(d.hash, 900_001);
+    let r = c
+        .put(blob_url(&base, "main", &wrong))
+        .body(big.clone())
+        .send()
+        .await
+        .expect("400 response, not a connection reset");
+    assert_eq!(r.status(), 400);
+    let huge = Digest::new(d.hash, 2_000_000);
+    let r = c
+        .put(blob_url(&base, "main", &huge))
+        .header("content-length", "900000")
+        .body(big)
+        .send()
+        .await
+        .expect("413 or 400 response, not a connection reset");
+    assert!(r.status() == 413 || r.status() == 400, "{}", r.status());
+    srv.shutdown().await.unwrap();
+}

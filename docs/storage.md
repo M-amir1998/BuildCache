@@ -78,9 +78,10 @@ One pass ([`gc.rs`](../crates/cache-storage/src/gc.rs)) runs at a time
 3. **Evict** if usage is above `high_water` (or an upload needs room): delete
    action entries one at a time, least recently used first, adding up the
    bytes each eviction leaves unreferenced, until usage would reach
-   `low_water`. Bytes still inside the grace period count toward the target
-   but are only deleted by a later pass, so one pass cannot empty the cache
-   because of a burst of fresh uploads.
+   `low_water`. Every unreferenced blob counts toward the target, including
+   those still inside the grace period (they are deleted by a later pass).
+   So neither one pass nor a series of passes inside the grace period can
+   empty the cache because of a burst of fresh uploads.
 4. **Mark** candidates in the same write transaction:
    `state = ready AND last_access <= now - grace AND NOT EXISTS (reference)`,
    oldest first, at most `max_deletions_per_run`, skipping blobs pinned by an
