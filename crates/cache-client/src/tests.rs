@@ -187,3 +187,71 @@ fn rejects_unsupported_urls() {
     assert!(CacheClient::new(ClientConfig::new("ftp://x", ns.clone())).is_err());
     assert!(CacheClient::new(ClientConfig::new("https://x", ns)).is_err());
 }
+
+/// A fake server that announces the full length, sends half of the body and
+/// hangs up, on every connection.
+async fn truncating_server(body: Vec<u8>) -> (String, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let body = body.clone();
+            tokio::spawn(async move {
+                let mut req = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => req.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\n\r\n",
+                    body.len()
+                );
+                let _ = sock.write_all(head.as_bytes()).await;
+                let _ = sock.write_all(&body[..body.len() / 2]).await;
+                let _ = sock.flush().await;
+                // Dropping the socket ends the response early.
+            });
+        }
+    });
+    (format!("http://{addr}"), task)
+}
+
+#[tokio::test]
+async fn interrupted_download_writes_nothing() {
+    let data: Vec<u8> = (0..500_000u32).map(|i| (i % 253) as u8).collect();
+    let d = Digest::of(&data);
+    let (url, server) = truncating_server(data).await;
+    let mut cfg = ClientConfig::new(url, Namespace::new("main").unwrap());
+    cfg.retry = RetryPolicy {
+        max_attempts: 2,
+        base_delay: Duration::from_millis(10),
+        max_delay: Duration::from_millis(20),
+        deadline: Duration::from_secs(5),
+    };
+    let c = CacheClient::new(cfg).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("artifact.bin");
+    let err = c.download_blob(&d, &dest).await.unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ClientError::Unavailable(_) | ClientError::Integrity { .. }
+        ),
+        "{err:?}"
+    );
+    assert!(!dest.exists());
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        0,
+        "no partial or temp file left"
+    );
+    assert!(c.get_blob_bytes(&d).await.is_err());
+    server.abort();
+}

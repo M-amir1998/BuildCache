@@ -145,6 +145,9 @@ pub async fn start(cfg: ServerConfig) -> Result<RunningServer, ServerError> {
         root = %store.root().display(),
         stale_temp_files_removed = report.stale_temp_files_removed,
         pending_deletions_completed = report.pending_deletions_completed,
+        unclean_shutdown = report.unclean_shutdown,
+        orphan_files_removed = report.orphan_files_removed,
+        missing_rows_removed = report.missing_rows_removed,
         "store opened"
     );
     let listener = TcpListener::bind(cfg.listen)

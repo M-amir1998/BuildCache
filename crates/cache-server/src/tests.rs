@@ -857,3 +857,51 @@ async fn unknown_methods_share_one_metrics_label() {
     }
     srv.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn client_disconnect_mid_upload_releases_everything() {
+    use tokio::io::AsyncWriteExt;
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(config(dir.path(), "")).await.unwrap();
+    let base = srv.base_url();
+    let data: Vec<u8> = (0..900_000u32).map(|i| (i % 251) as u8).collect();
+    let d = Digest::of(&data);
+
+    let mut sock = tokio::net::TcpStream::connect(srv.addr).await.unwrap();
+    let head = format!(
+        "PUT /v1/namespaces/main/blobs/{}/{} HTTP/1.1\r\nhost: localhost\r\ncontent-length: {}\r\n\r\n",
+        d.hash, d.size_bytes, d.size_bytes
+    );
+    sock.write_all(head.as_bytes()).await.unwrap();
+    sock.write_all(&data[..400_000]).await.unwrap();
+    sock.flush().await.unwrap();
+    // Wait until the server has admitted the upload, then vanish.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while srv.state.metrics.active_uploads.get() == 0 {
+        assert!(std::time::Instant::now() < deadline, "upload never started");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    drop(sock);
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let st = srv.state.store.stats().await.unwrap();
+        let staged = std::fs::read_dir(dir.path().join("store/tmp"))
+            .unwrap()
+            .count();
+        if st.reserved_bytes == 0 && staged == 0 && srv.state.metrics.active_uploads.get() == 0 {
+            assert_eq!(st.blobs, 0);
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "not released: {st:?}, staged files {staged}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let c = reqwest::Client::new();
+    let url = blob_url(&base, "main", &d);
+    assert_eq!(c.head(&url).send().await.unwrap().status(), 404);
+    assert_eq!(c.put(&url).body(data).send().await.unwrap().status(), 201);
+    srv.shutdown().await.unwrap();
+}

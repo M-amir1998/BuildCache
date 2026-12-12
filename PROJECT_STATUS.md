@@ -9,7 +9,7 @@ Status labels: **planned** (not started), **implemented** (code exists), **teste
 | OS | Windows 11 Pro (x86_64), native; no Linux/WSL distro available |
 | Toolchain | Rust 1.95.0 stable, `x86_64-pc-windows-msvc` |
 | CPU / RAM | Intel Core i5-1335U, 15.6 GB RAM (often < 2 GB free) |
-| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free; `target/` ≈ 1.4 GiB |
+| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB |
 | Not available | WSL Linux distro, running Docker daemon, Jenkins controller, cargo-audit, cargo-deny, gitleaks |
 
 Only Windows is verified. Linux/POSIX code paths compile in principle but are **unverified**.
@@ -26,8 +26,8 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 6 | Verified client and CLI | verified remotely | 3797efe |
 | 7 | Cold/warm build demo (P0 gate) | verified remotely | d0302c3 |
 | 7a | P0 follow-ups (stdout, clean_env key, docs) | verified remotely | 2c0cbe9 |
-| 8 | Quotas and safe GC | tested | (this commit) |
-| 9 | Recovery and race tests | planned | |
+| 8 | Quotas and safe GC | verified remotely | 59dde92 |
+| 9 | Recovery and race tests | tested | (this commit) |
 | 10 | Observability | planned | |
 | 11 | Benchmarks | planned | |
 | 12 | Jenkins and local CI parity | planned | |
@@ -37,14 +37,15 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 
 ## Last validation
 
-Milestone 8 working tree:
+Milestone 9 working tree:
 
-- `cargo test --workspace --locked` — 94 passed: core 27, storage 37, server 15, client 9, cli 3, run 3.
-- New storage tests: grace period and dry run, TTL expiry releasing blobs, LRU eviction from high to low water, active reader never cut off, upload resurrecting a GC-marked blob, capacity-triggered GC for an upload (and 507 when nothing is collectable), marked rows finished after restart, scrub quarantine + action invalidation, resumable bounded scrub, same-length corruption repaired by duplicate upload, verify outcomes, reconcile limited to `cas/`.
-- New server tests: admin gc/scrub/reconcile need admin scope; verify quarantines and allows republish; an 8 MiB upload refused for quota gets a 507 response (not a reset); unknown HTTP methods share one `OTHER` metrics label. Server tests run 5 times in a row without failure.
-- New CLI tests: online gc/scrub/reconcile/verify; offline maintenance refused (exit 4) while the server holds the lock, then works after shutdown. The run e2e test now checks the corrupt-blob path republishes and the next run hits.
+- `cargo test --workspace --locked` — 110 passed: core 27, storage 46, server 16, client 11, cli 3, run 5, crash (real server kill) 2.
+- Storage crash harness: child processes stopped at all 8 fault points (staging write/sync, after publish, after row commit, before/after manifest commit, after GC mark/unlink) plus 32 concurrent uploads in flight; after reopen the store is consistent and accepts new work. GC race stress test (4 writers, 2 readers, 60 GC passes, eviction forced). Storage suite run 5 times in a row without failure.
+- Real `buildcache serve` hard-killed mid-upload and mid-download, restarted on the same root: temp removed, unclean shutdown reported, acknowledged blob and manifest intact (run 3 times).
+- Client disconnect mid-upload releases reservation, slot and temp file; a download cut short leaves no file; toolchain fingerprint change misses; a read-only token builds but cannot publish, no token bypasses (strict: exit 6); links and junctions in input/output/working-dir paths are refused (tested with real junctions on Windows).
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; `cargo fmt --check` clean.
-- `bash scripts/demo.sh` — all 6 steps pass, numbers in docs/demo.md.
+
+Findings fixed in this milestone: a truncated response body was classified as a non-retryable protocol error (now `unavailable`, retried); crash orphans (file published, row not committed) were invisible but never reclaimed (now removed by the reconcile that runs after an unclean shutdown); paths through linked parent directories were followed.
 
 ## Decisions made without user guidance
 
@@ -61,6 +62,8 @@ Milestone 8 working tree:
 11. LRU eviction counts bytes released by evicted entries toward the target even while those blobs are inside the grace period (they are deleted by a later pass), so a single pass never empties the cache because of fresh uploads.
 12. The blob `verify` endpoint requires only read scope: the server acts on its own re-hash, so a reader cannot remove good data.
 13. The server drains bodies it rejects early (bounded by size, 8 MiB for manifests and 5 s) so clients receive the status code instead of a connection reset — found because Windows reset an oversized-manifest request in an existing test.
+14. Fault injection exits the process (`exit`, no destructors) instead of `abort`, to avoid Windows Error Reporting; it models a crash or kill, not power loss.
+15. A full reconcile runs at startup only when the `OPEN` marker shows the previous process died with the store open, keeping normal startup bounded.
 
 ## Blockers
 

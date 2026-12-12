@@ -439,7 +439,7 @@ impl Inner {
         Ok(report)
     }
 
-    fn reconcile(&self, dry_run: bool) -> Result<ReconcileReport> {
+    pub(crate) fn reconcile(&self, dry_run: bool) -> Result<ReconcileReport> {
         let mut report = ReconcileReport {
             dry_run,
             ..ReconcileReport::default()

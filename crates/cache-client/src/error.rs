@@ -51,7 +51,10 @@ impl ClientError {
 
 impl From<reqwest::Error> for ClientError {
     fn from(e: reqwest::Error) -> Self {
-        if e.is_connect() || e.is_timeout() || e.is_request() || e.is_body() {
+        // Bodies are read as raw bytes (JSON is parsed by us, compression is
+        // not enabled), so a "decode" error can only be a transport failure
+        // while reading the body, e.g. the connection closed mid-response.
+        if e.is_connect() || e.is_timeout() || e.is_request() || e.is_body() || e.is_decode() {
             ClientError::Unavailable(e.to_string())
         } else {
             ClientError::Protocol(e.to_string())

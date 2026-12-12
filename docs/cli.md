@@ -91,7 +91,14 @@ Behaviour:
   the local build is kept and a warning reports likely non-determinism or an
   undeclared input.
 - **Untrusted contexts:** use `--no-upload` (and a read-only token) so that
-  builds from untrusted code can read but never populate the cache.
+  builds from untrusted code can read but never populate the cache. With a
+  read-only token and no `--no-upload`, the build still succeeds and the
+  refused publish is reported as `published: failed`.
+- **Links:** inputs, outputs and `working_dir` must not pass through a
+  symbolic link or (Windows) junction anywhere below the workspace root, and
+  inputs must not be links themselves. Such a path is rejected before
+  anything is read, deleted or written, so a link committed to a repository
+  cannot make the adapter read or overwrite files outside the workspace.
 
 The JSON report (`--json`) contains the key, result, reason, timings
 (`key_ms`, `lookup_ms`, `restore_ms`, `build_ms`, `upload_ms`, `total_ms`),

@@ -201,6 +201,9 @@ pub(crate) struct Inner {
     pub gc_lock: tokio::sync::Mutex<()>,
     /// Where the next bounded scrub pass resumes (hash order).
     pub scrub_cursor: Mutex<Option<(i64, Vec<u8>)>>,
+    /// Set once this process wrote the open marker; only then may a clean
+    /// close remove it (a failed open must not erase evidence of a crash).
+    owns_marker: std::sync::atomic::AtomicBool,
     blocking: Semaphore,
     _lock: File,
 }
@@ -225,6 +228,16 @@ pub struct CounterSnapshot {
     pub gc_evicted_actions: u64,
 }
 
+impl Drop for Inner {
+    /// Clean close: everything is committed, so drop the marker that would
+    /// make the next open run a full reconcile. (A crash skips this.)
+    fn drop(&mut self) {
+        if *self.owns_marker.get_mut() {
+            let _ = fs::remove_file(self.paths.root.join(DIRTY_MARKER));
+        }
+    }
+}
+
 impl std::fmt::Debug for Inner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Inner")
@@ -245,7 +258,18 @@ pub struct Store {
 pub struct RecoveryReport {
     pub stale_temp_files_removed: u64,
     pub pending_deletions_completed: u64,
+    /// The previous process did not close the store (crash or kill), so a
+    /// full reconcile ran.
+    pub unclean_shutdown: bool,
+    /// Blob files without metadata (a crash between publishing the file and
+    /// committing its row) that the reconcile removed.
+    pub orphan_files_removed: u64,
+    /// Metadata rows without a file that the reconcile dropped.
+    pub missing_rows_removed: u64,
 }
+
+/// Present while a process has the store open; removed on clean close.
+const DIRTY_MARKER: &str = "OPEN";
 
 /// Aggregate store statistics.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -308,13 +332,28 @@ impl Store {
             counters: Counters::default(),
             gc_lock: tokio::sync::Mutex::new(()),
             scrub_cursor: Mutex::new(None),
+            owns_marker: std::sync::atomic::AtomicBool::new(false),
             _lock: lock,
         };
         let store = Store {
             inner: Arc::new(inner),
         };
-        let report = store.inner.recover()?;
+        let mut report = store.inner.recover()?;
         store.inner.reload_accounting()?;
+        // A marker left behind means the last process died with the store
+        // open. Normal startup stays bounded; only then walk the whole CAS.
+        let marker = store.inner.paths.root.join(DIRTY_MARKER);
+        if marker.exists() {
+            report.unclean_shutdown = true;
+            let r = store.inner.reconcile(false)?;
+            report.orphan_files_removed = r.orphan_files_removed;
+            report.missing_rows_removed = r.rows_removed;
+        }
+        fs::write(&marker, b"open\n").map_err(io_err("write open marker"))?;
+        store
+            .inner
+            .owns_marker
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         Ok((store, report))
     }
 
@@ -626,5 +665,7 @@ pub(crate) fn hash_from_db(raw: &[u8]) -> Option<Hash> {
     Some(Hash::from_bytes(arr))
 }
 
+#[cfg(test)]
+mod crash_tests;
 #[cfg(test)]
 mod tests;

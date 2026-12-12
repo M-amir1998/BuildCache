@@ -190,7 +190,11 @@ pub async fn prepare(config_path: &Path) -> Result<PreparedAction, RunError> {
     };
     let key = spec.key().map_err(|e| RunError::Config(e.to_string()))?;
     let cwd = match &working_dir {
-        Some(w) => workspace.join(native(w)),
+        Some(w) => {
+            check_no_links(&workspace, w, true)
+                .map_err(|e| RunError::Config(format!("working_dir: {e}")))?;
+            workspace.join(native(w))
+        }
         None => workspace.clone(),
     };
     Ok(PreparedAction {
@@ -219,6 +223,43 @@ fn dunce_canonicalize(p: &Path) -> std::io::Result<PathBuf> {
         }
     }
     Ok(c)
+}
+
+/// Refuse a path that would leave the workspace through a link: every
+/// existing directory on the way from `root` to `rel` (excluding `rel`
+/// itself unless `include_last`) must be a real directory, not a symbolic
+/// link or (on Windows) a junction. Without this, a committed `out -> /etc`
+/// link would make restore write, or input hashing read, outside the
+/// workspace.
+fn check_no_links(root: &Path, rel: &RelPath, include_last: bool) -> Result<(), String> {
+    let comps: Vec<&str> = rel.components().collect();
+    let n = if include_last {
+        comps.len()
+    } else {
+        comps.len().saturating_sub(1)
+    };
+    let mut p = root.to_path_buf();
+    for c in &comps[..n] {
+        p.push(c);
+        match fs::symlink_metadata(&p) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(format!(
+                    "{rel}: {} is a symbolic link or junction; links are not followed",
+                    p.strip_prefix(root).unwrap_or(&p).display()
+                ));
+            }
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                return Err(format!(
+                    "{rel}: {} is not a directory",
+                    p.strip_prefix(root).unwrap_or(&p).display()
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("{rel}: {e}")),
+        }
+    }
+    Ok(())
 }
 
 fn native(p: &RelPath) -> PathBuf {
@@ -260,6 +301,7 @@ pub fn collect_inputs(root: &Path, declared: &[String]) -> Result<Vec<InputFile>
     let mut found: BTreeMap<RelPath, InputFile> = BTreeMap::new();
     for d in declared {
         let rel = RelPath::new(d).map_err(|e| RunError::Input(e.to_string()))?;
+        check_no_links(root, &rel, false).map_err(RunError::Input)?;
         let path = root.join(native(&rel));
         walk(&path, &rel, &mut found)?;
     }
@@ -531,6 +573,7 @@ pub async fn execute(
 /// touch a declared output path that is a directory or a symlink.
 fn clear_outputs(prep: &PreparedAction) -> Result<(), RunError> {
     for o in &prep.spec.outputs {
+        check_no_links(&prep.workspace, o, false).map_err(RunError::Config)?;
         let p = prep.workspace.join(native(o));
         match fs::symlink_metadata(&p) {
             Ok(m) if m.file_type().is_file() => {
@@ -580,6 +623,7 @@ async fn restore(
     let mut placed: Vec<PathBuf> = Vec::new();
     let result: Result<(), RunError> = (|| {
         for (i, o) in m.outputs.iter().enumerate() {
+            check_no_links(&prep.workspace, &o.path, false).map_err(RunError::Config)?;
             let final_path = prep.workspace.join(native(&o.path));
             if let Some(parent) = final_path.parent() {
                 fs::create_dir_all(parent).map_err(io("create output directory"))?;
@@ -662,6 +706,7 @@ async fn run_command(prep: &PreparedAction) -> Result<std::process::ExitStatus, 
 fn hash_outputs(prep: &PreparedAction) -> Result<Vec<(OutputFile, PathBuf)>, RunError> {
     let mut out = Vec::new();
     for o in &prep.spec.outputs {
+        check_no_links(&prep.workspace, o, false).map_err(RunError::Config)?;
         let p = prep.workspace.join(native(o));
         let meta = fs::symlink_metadata(&p).map_err(|_| RunError::MissingOutput(o.to_string()))?;
         if !meta.file_type().is_file() {
@@ -761,5 +806,79 @@ mod tests {
         fs::write(root.join("real"), b"x").unwrap();
         std::os::unix::fs::symlink(root.join("real"), root.join("link")).unwrap();
         assert!(collect_inputs(root, &["link".into()]).is_err());
+    }
+
+    /// Create a directory link: a symlink on Unix, a junction on Windows
+    /// (junctions need no special privilege).
+    fn dir_link(link: &Path, target: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let st = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(link)
+                .arg(target)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(st.success(), "mklink /J failed");
+        }
+        assert!(fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+    }
+
+    fn write_config(ws: &Path, body: &str) -> PathBuf {
+        let p = ws.join("buildcache.toml");
+        fs::write(&p, body).unwrap();
+        p
+    }
+
+    #[tokio::test]
+    async fn linked_parent_directories_never_escape_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().join("ws");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret.txt"), b"outside data").unwrap();
+        fs::write(outside.join("app"), b"precious").unwrap();
+        dir_link(&ws.join("linked"), &outside);
+
+        // An input under a linked directory is not read through the link.
+        let err = collect_inputs(&ws, &["linked/secret.txt".into()]).unwrap_err();
+        assert!(err.to_string().contains("link"), "{err}");
+        assert!(collect_inputs(&ws, &["linked".into()]).is_err());
+
+        // An output under a linked directory is neither deleted, hashed nor
+        // written through the link, even when the build runs locally.
+        let cfg = write_config(
+            &ws,
+            "[action]\nargv = [\"cargo\", \"--version\"]\noutputs = [\"linked/app\"]\n",
+        );
+        let prep = prepare(&cfg).await.unwrap();
+        let opts = RunOptions {
+            strict: false,
+            upload: false,
+        };
+        let err = execute(&prep, None, opts).await.unwrap_err();
+        assert!(err.to_string().contains("link"), "{err}");
+        assert_eq!(fs::read(outside.join("app")).unwrap(), b"precious");
+        let err = hash_outputs(&prep).unwrap_err();
+        assert!(err.to_string().contains("link"), "{err}");
+
+        // A linked working directory is refused at preparation time.
+        let cfg = write_config(
+            &ws,
+            "[action]\nargv = [\"cargo\", \"--version\"]\nworking_dir = \"linked\"\noutputs = [\"x\"]\n",
+        );
+        let err = prepare(&cfg).await.unwrap_err();
+        assert!(err.to_string().contains("working_dir"), "{err}");
+        assert_eq!(
+            fs::read_dir(&outside).unwrap().count(),
+            2,
+            "nothing created outside"
+        );
     }
 }

@@ -43,11 +43,23 @@ fn buildcache(server: Option<&str>, args: &[&str], ws: &Path) -> (i32, String, S
 }
 
 fn buildcache_cfg(server: Option<&str>, args: &[&str], config: &Path) -> (i32, String, String) {
+    buildcache_token(server, args, config, None)
+}
+
+fn buildcache_token(
+    server: Option<&str>,
+    args: &[&str],
+    config: &Path,
+    token: Option<&str>,
+) -> (i32, String, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_buildcache"));
     c.env_remove("BUILDCACHE_SERVER")
         .env_remove("BUILDCACHE_NAMESPACE")
         .env_remove("BUILDCACHE_TOKEN")
         .env_remove("FIXTURE_VARIANT");
+    if let Some(t) = token {
+        c.env("BUILDCACHE_TOKEN", t);
+    }
     if let Some(s) = server {
         c.args(["--server", s]);
     }
@@ -65,9 +77,18 @@ fn run(server: Option<&str>, ws: &Path, extra: &[&str]) -> (i32, RunReport) {
 }
 
 fn run_cfg(server: Option<&str>, config: &Path, extra: &[&str]) -> (i32, RunReport) {
+    run_token(server, config, extra, None)
+}
+
+fn run_token(
+    server: Option<&str>,
+    config: &Path,
+    extra: &[&str],
+    token: Option<&str>,
+) -> (i32, RunReport) {
     let mut args = vec!["run"];
     args.extend_from_slice(extra);
-    let (code, out, err) = buildcache_cfg(server, &args, config);
+    let (code, out, err) = buildcache_token(server, &args, config, token);
     let report: RunReport = serde_json::from_str(out.trim())
         .unwrap_or_else(|e| panic!("bad report ({e}); exit {code}; stdout {out}; stderr {err}"));
     (code, report)
@@ -306,5 +327,130 @@ async fn corrupted_or_mismatched_cache_entries_trigger_a_correct_rebuild() {
     assert_eq!(r.published, "conflict");
     assert!(!ws3.join("evil.txt").exists());
     self_test(&ws3);
+    srv.shutdown().await.unwrap();
+}
+
+/// Replace the fixture's toolchain fingerprint with one that also reads a
+/// version file, standing in for an upgraded compiler: argv and inputs stay
+/// identical, only the fingerprint output changes.
+fn with_fake_toolchain(ws: &Path, version: &str) {
+    std::fs::write(ws.join("toolchain-version.txt"), version).unwrap();
+    let cmd = if cfg!(windows) {
+        r#"["cmd", "/C", "type", "toolchain-version.txt"]"#
+    } else {
+        r#"["cat", "toolchain-version.txt"]"#
+    };
+    let cfg = ws.join("buildcache.toml");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(&cfg, format!("{text}fake_compiler = {cmd}\n")).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn toolchain_change_is_a_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = server(dir.path()).await;
+    let url = srv.base_url();
+    let s = Some(url.as_str());
+    let ws1 = workspace(dir.path(), "ws1");
+    with_fake_toolchain(&ws1, "fake-compiler 1.0.0\n");
+    let (_, r1) = run(s, &ws1, &[]);
+    assert_eq!(
+        (r1.result.as_str(), r1.published.as_str()),
+        ("miss", "created")
+    );
+
+    let ws2 = workspace(dir.path(), "ws2");
+    with_fake_toolchain(&ws2, "fake-compiler 1.0.0\n");
+    let (_, r2) = run(s, &ws2, &[]);
+    assert_eq!(r2.result, "hit", "same toolchain hits");
+    assert_eq!(r2.key, r1.key);
+
+    let ws3 = workspace(dir.path(), "ws3");
+    with_fake_toolchain(&ws3, "fake-compiler 1.0.1\n");
+    let (code, r3) = run(s, &ws3, &[]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        r3.result, "miss",
+        "upgraded toolchain must not reuse old outputs"
+    );
+    assert_ne!(r3.key, r1.key);
+    self_test(&ws3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_token_reads_but_never_writes() {
+    const WRITER: &str = "ci-writer-token-0123456789abcdef";
+    const READER: &str = "pr-reader-token-0123456789abcdef";
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir
+        .path()
+        .join("store")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let cfg = ServerConfig::from_toml_str(&format!(
+        r#"listen = "127.0.0.1:0"
+[storage]
+root = "{root}"
+capacity_bytes = 200000000
+max_blob_bytes = 50000000
+[auth]
+mode = "token"
+[[auth.tokens]]
+name = "ci"
+sha256 = "{}"
+namespaces = ["main"]
+access = ["read", "write"]
+[[auth.tokens]]
+name = "pr"
+sha256 = "{}"
+namespaces = ["main"]
+access = ["read"]
+"#,
+        cache_core::Hash::of(WRITER.as_bytes()),
+        cache_core::Hash::of(READER.as_bytes()),
+    ))
+    .unwrap();
+    let srv = cache_server::start(cfg).await.unwrap();
+    let url = srv.base_url();
+    let s = Some(url.as_str());
+    let actions = || async { srv.state.store.stats().await.unwrap().actions };
+
+    // A read-only token builds locally; its publish is refused, the build
+    // still succeeds, and nothing reaches the cache.
+    let ws1 = workspace(dir.path(), "ws1");
+    let cfg1 = ws1.join("buildcache.toml");
+    let (code, r) = run_token(s, &cfg1, &[], Some(READER));
+    assert_eq!(code, 0, "{r:?}");
+    assert_eq!(
+        (r.result.as_str(), r.published.as_str()),
+        ("miss", "failed"),
+        "{r:?}"
+    );
+    self_test(&ws1);
+    let (_, r) = run_token(s, &cfg1, &["--no-upload"], Some(READER));
+    assert_eq!(r.published, "skipped");
+    assert_eq!(actions().await, 0);
+    assert_eq!(
+        srv.state.store.stats().await.unwrap().blobs,
+        0,
+        "no blob uploaded"
+    );
+
+    // Without any token the server refuses the lookup: bypass, or exit 6
+    // (rejected) in strict mode.
+    let (code, r) = run_token(s, &cfg1, &[], None);
+    assert_eq!((code, r.result.as_str()), (0, "bypass"), "{r:?}");
+    let (code, _, _) = buildcache_token(s, &["run", "--strict"], &cfg1, None);
+    assert_eq!(code, 6);
+
+    // The trusted writer populates the cache; the reader then hits.
+    let ws2 = workspace(dir.path(), "ws2");
+    let (_, r) = run_token(s, &ws2.join("buildcache.toml"), &[], Some(WRITER));
+    assert_eq!(r.published, "created", "{r:?}");
+    let ws3 = workspace(dir.path(), "ws3");
+    let (_, r) = run_token(s, &ws3.join("buildcache.toml"), &[], Some(READER));
+    assert_eq!(r.result, "hit", "{r:?}");
+    self_test(&ws3);
+    assert_eq!(actions().await, 1);
     srv.shutdown().await.unwrap();
 }

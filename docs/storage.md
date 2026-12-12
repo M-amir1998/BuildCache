@@ -7,6 +7,7 @@ Implemented in [`crates/cache-storage`](../crates/cache-storage/src).
 ```text
 <root>/
   LOCK                            exclusive OS file lock (one server per root)
+  OPEN                            present while a process has the store open
   meta.db, meta.db-wal            SQLite metadata, WAL mode, synchronous=FULL
   cas/<ns-id>/<aa>/<bb>/<hash>    immutable blob files
   tmp/                            upload staging (same filesystem as cas/)
@@ -125,17 +126,59 @@ All three run online through admin endpoints, or offline with
 `buildcache <cmd> --offline server.toml` while the server is stopped (the
 store lock refuses a second opener).
 
+## Startup recovery
+
+Every open, while holding the root lock:
+
+1. delete every file in `tmp/` (abandoned uploads);
+2. finish deletions GC had marked (`state = deleting`);
+3. reload byte accounting from the metadata;
+4. if the `OPEN` marker is still there, the previous process died with the
+   store open: run a full **reconcile** (remove blob files without a row,
+   drop rows without a file together with their actions);
+5. write the `OPEN` marker. A clean close removes it.
+
+Normal startup therefore costs one directory listing plus two queries; the
+full walk of `cas/` happens only after a crash or kill. The server logs the
+counts (`unclean_shutdown`, `stale_temp_files_removed`,
+`pending_deletions_completed`, `orphan_files_removed`, `missing_rows_removed`).
+
 ## Durability statement
 
 | Event | Guarantee | Evidence |
 |---|---|---|
-| Process crash / kill | A blob reported `created` survives; partial uploads are invisible; stale temp files are removed at next open | crash-injection tests (milestone 9) |
+| Process crash / kill | A blob or manifest reported `created` survives; partial uploads are invisible; temp files and crash orphans are removed at the next open | fault-injection tests at 8 points; hard kill of a real `buildcache serve` during upload and download (see below) |
 | OS crash / power loss | Intended via fsync of file + WAL commit with `synchronous=FULL` (and directory fsync on POSIX) — **not tested**; depends on the disk honouring flushes | none |
 | Windows | No directory fsync is available; NTFS journals the rename metadata | not separately verified |
 | Network filesystems | **Not supported** | — |
 
 Last-access timestamps are batched in memory and flushed periodically; losing
 them in a crash only makes eviction less accurate.
+
+## Recovery and race tests
+
+Fault injection ([`fault.rs`](../crates/cache-storage/src/fault.rs)) is
+compiled only into test builds. A test starts a child copy of the test binary
+with `BUILDCACHE_FAULT=<point>`; the child exits on the spot when it reaches
+the point (no destructors run, like a kill; the OS keeps its page cache, so
+this is not a power-loss test). The parent reopens the store and checks that
+`reconcile` finds no orphan, missing or unknown files, a full scrub finds no
+corruption, `tmp/` is empty, nothing is reserved, accounted bytes equal the
+bytes on disk, and the store accepts the same upload again.
+
+| Scenario | Expected after restart | Test |
+|---|---|---|
+| Crash after writing / syncing the staging file | Blob absent; temp file removed | `crash_before_publish_leaves_nothing_visible` |
+| Crash after publishing the file, before the row commit | Orphan file removed by the unclean-shutdown reconcile; blob absent | `crash_between_publish_and_commit_…` |
+| Crash after the row commit | Blob present and intact | `crash_after_commit_keeps_the_acknowledged_blob` |
+| Crash before / after the manifest commit | Action absent / present, never partial | `crash_around_action_commit_is_all_or_nothing` |
+| Crash after GC marks / after GC unlinks | Deletion finished at startup; referenced blob kept | `crash_during_gc_is_finished_at_startup` |
+| Crash with 32 uploads in flight | Only complete, correct blobs visible | `crash_with_many_uploads_in_flight_…` |
+| GC racing uploads, publishes and reads | No unexpected error; every hit restorable; consistent | `gc_races_with_uploads_publishes_and_reads` |
+| Real server killed mid-upload | Temp removed, nothing visible, upload works again | `crates/cache-cli/tests/crash.rs` |
+| Real server killed mid-download | Blob and manifest intact after restart | `crates/cache-cli/tests/crash.rs` |
+| HTTP client disconnects mid-upload | Reservation, slot and temp file released | `client_disconnect_mid_upload_releases_everything` |
+| Download cut short by the server | No partial or temp file at the destination | `interrupted_download_writes_nothing` |
 
 ## Metadata schema
 
