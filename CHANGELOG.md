@@ -4,7 +4,7 @@ All notable changes are recorded here. Before 1.0, the protocol and the storage 
 
 ## Unreleased
 
-Nothing yet.
+- SECURITY.md names `main` and the latest tag as supported (it still said no release had been published).
 
 ## 0.1.0 — 2026-12-12
 

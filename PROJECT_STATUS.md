@@ -9,7 +9,7 @@ Status labels: **planned** (not started), **implemented** (code exists), **teste
 | OS | Windows 11 Pro (x86_64), native; no Linux/WSL distro available |
 | Toolchain | Rust 1.95.0 stable, `x86_64-pc-windows-msvc` |
 | CPU / RAM | Intel Core i5-1335U, 15.6 GB RAM (often < 2 GB free) |
-| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB. At milestone 11, after the release build: 20.4 GiB free, `target/` ≈ 2.5 GiB (release 383 MiB). At milestone 12: 20.07 GiB free before the full CI runs. At milestone 13: 19.88 GiB free (below the 20 GiB warning threshold). At milestone 15: 19.64 GiB free after removing the fresh clone (its debug build took 441 MiB) |
+| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB. At milestone 11, after the release build: 20.4 GiB free, `target/` ≈ 2.5 GiB (release 383 MiB). At milestone 12: 20.07 GiB free before the full CI runs. At milestone 13: 19.88 GiB free (below the 20 GiB warning threshold). At milestone 15: 19.64 GiB free after removing the fresh clone (its debug build took 441 MiB); 19.61 GiB after tagging, `target/` ≈ 2.5 GiB |
 | Not available | WSL Linux distro, running Docker daemon, Jenkins controller, cargo-audit, cargo-deny, gitleaks |
 
 Only Windows is verified. Linux/POSIX code paths compile in principle but are **unverified**.
@@ -35,13 +35,15 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 12 | Jenkins and local CI parity | verified remotely (local scripts run); Jenkinsfile, Docker and deny.toml supplied only | d475b12 |
 | 13 | Docs and visuals (P1) | verified remotely | 63ade65 |
 | 14 | External cache adapter (optional, P2) | not started: skipped, see NEXT_STEPS | |
-| 15 | Release readiness | tested; tag `v0.1.0` on this commit once pushed and verified | (this commit) |
+| 15 | Release readiness | verified remotely; tag `v0.1.0` (tag object 5899149) on this commit, confirmed with `git ls-remote --tags origin` | 327692d |
+| 15a | Security policy names supported versions (after the tag) | verified remotely | bff9ff4 |
 
 "Verified remotely" means `git ls-remote origin main` returned the same SHA as the local commit after the push.
 
 ## Last validation
 
-Milestone 15 (release readiness), on the tree that became the tagged commit; its Rust code is identical to `63ade65`:
+Milestone 15 (release readiness), on the tree that became the tagged commit; its Rust code is identical to `63ade65`. After the push, a second fresh clone of the tagged commit `327692d` was clean, passed the parity and secret-scan steps, and matched all seven graphic hashes (no build there: only documentation and the diagram script differ from `63ade65`). The tagged tree's SECURITY.md still said that no release had been published; `bff9ff4` corrects that on `main`, and the tag was not moved. The blob lifecycle SVG was checked on github.com after the push.
+
 
 | Criterion | Evidence |
 |---|---|
@@ -126,4 +128,4 @@ A truncated response body was classified as a non-retryable protocol error (now 
 
 ## Blockers
 
-None blocking. Unavailable here, so supplied but not executed: a Jenkins controller, a running Docker daemon, cargo-deny. Warning: free disk is below the 20 GiB threshold (19.88 GiB at milestone 13); avoid extra build trees.
+None blocking. Unavailable here, so supplied but not executed: a Jenkins controller, a running Docker daemon, cargo-deny. Warning: free disk is below the 20 GiB threshold (19.61 GiB after milestone 15; `target/` holds ≈ 2.5 GiB of rebuildable output); avoid extra build trees. GitHub private vulnerability reporting is disabled for the repository, so SECURITY.md's fallback (an issue asking for a private channel) applies until the owner enables it.
