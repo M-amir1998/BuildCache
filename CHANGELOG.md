@@ -21,3 +21,5 @@ All notable changes are recorded here. The project has not published a release y
 - Fixed: repeated GC passes inside the grace period kept evicting action entries while freeing nothing.
 - Fixed: uploads refused at admission (503), for size or Content-Length (413/400) reached large-body clients as connection resets; the server now drains a bounded amount first.
 - `verify` is admitted through the download slots.
+- `buildcache-bench`: reproducible benchmarks of the real client and server (transfers by size, duplicate uploads, action publish and lookup, a concurrency sweep, bounded saturation, GC under capacity pressure, and the fixture built with the cache disabled, cold and warm), 3 repetitions, compact JSON/CSV summary, deterministic SVG plots; results in docs/benchmarks.md.
+- Local CI scripts build the benchmark and run a quick smoke pass in their full mode.

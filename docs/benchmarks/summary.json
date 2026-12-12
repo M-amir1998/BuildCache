@@ -1,0 +1,1457 @@
+{
+  "schema": 1,
+  "env": {
+    "date_utc": "2026-12-12",
+    "os": "Microsoft Windows 11 Pro 10.0.26300 64-bit",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1335U",
+    "logical_cpus": 12,
+    "ram_bytes": 16794320896,
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "commit": "cd61245a933d",
+    "dirty": false,
+    "profile": "release",
+    "network": "loopback (client and server on the same machine, sharing CPU cores)"
+  },
+  "quick": false,
+  "reps": 3,
+  "seed": 42,
+  "method": "real buildcache client against a real `buildcache serve` process on loopback; fresh store per repetition; nearest-rank percentiles per repetition, reported as median and min-max across repetitions; p99 only with >= 100 samples",
+  "results": [
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 6.369590499999999,
+          "median": 5.6929015,
+          "min": 4.3919175
+        },
+        "p50": {
+          "max": 6.2989,
+          "median": 5.8211,
+          "min": 3.891
+        },
+        "p95": {
+          "max": 7.820600000000001,
+          "median": 7.7265,
+          "min": 6.7328
+        },
+        "p99": {
+          "max": 8.6902,
+          "median": 8.3205,
+          "min": 7.5695
+        }
+      },
+      "ok": 600,
+      "ok_per_s": {
+        "max": 227.64775107355834,
+        "median": 175.62714918235463,
+        "min": 156.9691024373299
+      },
+      "params": {
+        "size_bytes": 1024
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        200,
+        200,
+        200
+      ],
+      "throughput_bytes_per_s": {
+        "max": 233111.29709932374,
+        "median": 179842.20076273114,
+        "min": 160736.3608958258
+      },
+      "workload": "cold_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 2.5713575000000004,
+          "median": 2.0816850000000002,
+          "min": 1.7216705
+        },
+        "p50": {
+          "max": 2.3956,
+          "median": 1.8739,
+          "min": 1.5507
+        },
+        "p95": {
+          "max": 3.5276,
+          "median": 3.2496,
+          "min": 2.6071000000000004
+        },
+        "p99": {
+          "max": 5.4552000000000005,
+          "median": 5.037,
+          "min": 2.9773
+        }
+      },
+      "ok": 600,
+      "ok_per_s": {
+        "max": 580.6196140273054,
+        "median": 480.1969191526061,
+        "min": 388.75457418350845
+      },
+      "params": {
+        "size_bytes": 1024
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        200,
+        200,
+        200
+      ],
+      "throughput_bytes_per_s": {
+        "max": 594554.4847639607,
+        "median": 491721.64521226863,
+        "min": 398084.68396391266
+      },
+      "workload": "duplicate_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "verified": {
+          "max": 200.0,
+          "median": 200.0,
+          "min": 200.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 0.8252835000000001,
+          "median": 0.8095070000000006,
+          "min": 0.6411929999999998
+        },
+        "p50": {
+          "max": 0.7831,
+          "median": 0.7761,
+          "min": 0.6251
+        },
+        "p95": {
+          "max": 1.1364,
+          "median": 1.0527,
+          "min": 0.8659
+        },
+        "p99": {
+          "max": 1.2971000000000001,
+          "median": 1.2256,
+          "min": 1.0448
+        }
+      },
+      "ok": 600,
+      "ok_per_s": {
+        "max": 1558.817294142588,
+        "median": 1234.7836072597868,
+        "min": 1211.1933645982713
+      },
+      "params": {
+        "size_bytes": 1024
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        200,
+        200,
+        200
+      ],
+      "throughput_bytes_per_s": {
+        "max": 1596228.9092020101,
+        "median": 1264418.4138340217,
+        "min": 1240262.0053486298
+      },
+      "workload": "warm_download"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 6.713971000000002,
+          "median": 4.846606,
+          "min": 4.654379499999996
+        },
+        "p50": {
+          "max": 6.5918,
+          "median": 4.396,
+          "min": 4.2157
+        },
+        "p95": {
+          "max": 8.229000000000001,
+          "median": 7.2035,
+          "min": 6.7261999999999995
+        },
+        "p99": {
+          "max": 12.861799999999999,
+          "median": 9.2615,
+          "min": 7.429200000000001
+        }
+      },
+      "ok": 600,
+      "ok_per_s": {
+        "max": 214.2996820328468,
+        "median": 205.86982212950304,
+        "min": 148.61072379441222
+      },
+      "params": {
+        "size_bytes": 65536
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        200,
+        200,
+        200
+      ],
+      "throughput_bytes_per_s": {
+        "max": 14044343.961704647,
+        "median": 13491884.66307911,
+        "min": 9739352.3945906
+      },
+      "workload": "cold_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 2.9151150000000006,
+          "median": 2.193663499999999,
+          "min": 2.1119675
+        },
+        "p50": {
+          "max": 2.8552999999999997,
+          "median": 2.1702000000000004,
+          "min": 1.9046
+        },
+        "p95": {
+          "max": 3.5820000000000003,
+          "median": 3.032,
+          "min": 3.0294
+        },
+        "p99": {
+          "max": 4.2170000000000005,
+          "median": 3.4267999999999996,
+          "min": 3.3524000000000003
+        }
+      },
+      "ok": 600,
+      "ok_per_s": {
+        "max": 471.2976213844697,
+        "median": 453.87609046567457,
+        "min": 341.5236977317191
+      },
+      "params": {
+        "size_bytes": 65536
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        200,
+        200,
+        200
+      ],
+      "throughput_bytes_per_s": {
+        "max": 30886960.915052608,
+        "median": 29745223.46475845,
+        "min": 22382097.054545943
+      },
+      "workload": "duplicate_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "verified": {
+          "max": 200.0,
+          "median": 200.0,
+          "min": 200.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 1.1975270000000005,
+          "median": 0.7730789999999996,
+          "min": 0.7726345000000001
+        },
+        "p50": {
+          "max": 0.988,
+          "median": 0.6315000000000001,
+          "min": 0.6299
+        },
+        "p95": {
+          "max": 1.5488,
+          "median": 1.0263,
+          "min": 1.0161
+        },
+        "p99": {
+          "max": 2.9042999999999997,
+          "median": 1.6632,
+          "min": 1.2515
+        }
+      },
+      "ok": 600,
+      "ok_per_s": {
+        "max": 1293.597468688473,
+        "median": 1292.7638191604406,
+        "min": 834.6102870725543
+      },
+      "params": {
+        "size_bytes": 65536
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        200,
+        200,
+        200
+      ],
+      "throughput_bytes_per_s": {
+        "max": 84777203.70796777,
+        "median": 84722569.65249863,
+        "min": 54697019.77358692
+      },
+      "workload": "warm_download"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 11.3664625,
+          "median": 8.2228796875,
+          "min": 7.988373437500002
+        },
+        "p50": {
+          "max": 10.3799,
+          "median": 7.1739999999999995,
+          "min": 7.1633000000000004
+        },
+        "p95": {
+          "max": 22.0766,
+          "median": 11.8973,
+          "min": 10.232800000000001
+        },
+        "p99": null
+      },
+      "ok": 192,
+      "ok_per_s": {
+        "max": 120.65516508737225,
+        "median": 117.08547898571776,
+        "min": 85.19470451015441
+      },
+      "params": {
+        "size_bytes": 1048576
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        64,
+        64,
+        64
+      ],
+      "throughput_bytes_per_s": {
+        "max": 126516110.38665645,
+        "median": 122773023.21292798,
+        "min": 89333122.47643967
+      },
+      "workload": "cold_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 8.8685140625,
+          "median": 8.465415624999999,
+          "min": 7.634353124999999
+        },
+        "p50": {
+          "max": 7.6168,
+          "median": 7.265899999999999,
+          "min": 6.4616999999999996
+        },
+        "p95": {
+          "max": 23.1004,
+          "median": 20.137800000000002,
+          "min": 18.7454
+        },
+        "p99": null
+      },
+      "ok": 192,
+      "ok_per_s": {
+        "max": 125.37386879467914,
+        "median": 113.57892883712213,
+        "min": 108.12887542759479
+      },
+      "params": {
+        "size_bytes": 1048576
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        64,
+        64,
+        64
+      ],
+      "throughput_bytes_per_s": {
+        "max": 131464029.84524947,
+        "median": 119096138.88431418,
+        "min": 113381343.68036564
+      },
+      "workload": "duplicate_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "verified": {
+          "max": 64.0,
+          "median": 64.0,
+          "min": 64.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 2.931559375,
+          "median": 2.5897,
+          "min": 2.1953828125000006
+        },
+        "p50": {
+          "max": 2.8739999999999997,
+          "median": 2.5122999999999998,
+          "min": 2.1054
+        },
+        "p95": {
+          "max": 3.8863,
+          "median": 3.3248,
+          "min": 2.7753
+        },
+        "p99": null
+      },
+      "ok": 192,
+      "ok_per_s": {
+        "max": 443.044546744661,
+        "median": 376.40859152610153,
+        "min": 332.1350523398136
+      },
+      "params": {
+        "size_bytes": 1048576
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        64,
+        64,
+        64
+      ],
+      "throughput_bytes_per_s": {
+        "max": 464565878.6473296,
+        "median": 394693015.26807344,
+        "min": 348268844.6422724
+      },
+      "workload": "warm_download"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 36.8142,
+          "median": 28.0195375,
+          "min": 26.8278125
+        },
+        "p50": {
+          "max": 36.882400000000004,
+          "median": 27.6441,
+          "min": 27.064899999999998
+        },
+        "p95": {
+          "max": 41.1768,
+          "median": 31.526199999999996,
+          "min": 28.360799999999998
+        },
+        "p99": null
+      },
+      "ok": 24,
+      "ok_per_s": {
+        "max": 34.33637024221305,
+        "median": 33.353706889291544,
+        "min": 25.442144721915767
+      },
+      "params": {
+        "size_bytes": 8388608
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        8,
+        8,
+        8
+      ],
+      "throughput_bytes_per_s": {
+        "max": 288034350.10479033,
+        "median": 279791172.44116616,
+        "min": 213424178.75142038
+      },
+      "workload": "cold_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 40.8405125,
+          "median": 37.10965,
+          "min": 31.2916
+        },
+        "p50": {
+          "max": 40.702000000000005,
+          "median": 35.274899999999995,
+          "min": 30.861
+        },
+        "p95": {
+          "max": 46.2018,
+          "median": 45.1573,
+          "min": 34.4307
+        },
+        "p99": null
+      },
+      "ok": 24,
+      "ok_per_s": {
+        "max": 29.9052452304872,
+        "median": 25.518528525089657,
+        "min": 23.239829814726267
+      },
+      "params": {
+        "size_bytes": 8388608
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        8,
+        8,
+        8
+      ],
+      "throughput_bytes_per_s": {
+        "max": 250863379.38242677,
+        "median": 214064932.5337953,
+        "min": 194949822.30245128
+      },
+      "workload": "duplicate_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "verified": {
+          "max": 8.0,
+          "median": 8.0,
+          "min": 8.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 30.765099999999997,
+          "median": 27.898012499999997,
+          "min": 26.272637500000002
+        },
+        "p50": {
+          "max": 31.5521,
+          "median": 22.093999999999998,
+          "min": 19.6118
+        },
+        "p95": {
+          "max": 52.1982,
+          "median": 43.289500000000004,
+          "min": 38.8507
+        },
+        "p99": null
+      },
+      "ok": 24,
+      "ok_per_s": {
+        "max": 37.56760995804637,
+        "median": 35.494851471794014,
+        "min": 32.193741938988836
+      },
+      "params": {
+        "size_bytes": 8388608
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        8,
+        8,
+        8
+      ],
+      "throughput_bytes_per_s": {
+        "max": 315139953.43494743,
+        "median": 297752395.01510304,
+        "min": 270060681.17933726
+      },
+      "workload": "warm_download"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "actions": {
+          "max": 200.0,
+          "median": 200.0,
+          "min": 200.0
+        },
+        "blobs": {
+          "max": 100.0,
+          "median": 100.0,
+          "min": 100.0
+        },
+        "dedup_ratio": {
+          "max": 8.0,
+          "median": 8.0,
+          "min": 8.0
+        },
+        "dedup_saved_bytes": {
+          "max": 45875200.0,
+          "median": 45875200.0,
+          "min": 45875200.0
+        },
+        "logical_bytes": {
+          "max": 52428800.0,
+          "median": 52428800.0,
+          "min": 52428800.0
+        },
+        "physical_bytes": {
+          "max": 6553600.0,
+          "median": 6553600.0,
+          "min": 6553600.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 1.8133195000000006,
+          "median": 1.570572999999999,
+          "min": 1.2277804999999997
+        },
+        "p50": {
+          "max": 1.6552,
+          "median": 1.4802000000000002,
+          "min": 1.0831
+        },
+        "p95": {
+          "max": 2.6647,
+          "median": 2.2312,
+          "min": 1.9317
+        },
+        "p99": {
+          "max": 3.8453,
+          "median": 2.5968,
+          "min": 2.3124000000000002
+        }
+      },
+      "ok": 600,
+      "ok_per_s": {
+        "max": 809.8074156494473,
+        "median": 632.3576792093758,
+        "min": 548.5856228325724
+      },
+      "params": {
+        "output_bytes": 65536,
+        "outputs_per_action": 4
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        200,
+        200,
+        200
+      ],
+      "throughput_bytes_per_s": null,
+      "workload": "action_publish"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "hit_rate": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 0.9290152499999991,
+          "median": 0.8298307500000007,
+          "min": 0.5848112500000003
+        },
+        "p50": {
+          "max": 0.9279,
+          "median": 0.8484999999999999,
+          "min": 0.47709999999999997
+        },
+        "p95": {
+          "max": 1.5734,
+          "median": 1.418,
+          "min": 1.1364999999999998
+        },
+        "p99": {
+          "max": 1.9548,
+          "median": 1.7154,
+          "min": 1.4468
+        }
+      },
+      "ok": 1200,
+      "ok_per_s": {
+        "max": 1708.1366663065346,
+        "median": 1203.9938885270217,
+        "min": 1075.479287344405
+      },
+      "params": {
+        "kind": "hit"
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        400,
+        400,
+        400
+      ],
+      "throughput_bytes_per_s": null,
+      "workload": "action_lookup"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "hit_rate": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 0.29374549999999977,
+          "median": 0.2163424999999999,
+          "min": 0.20227225000000001
+        },
+        "p50": {
+          "max": 0.2876,
+          "median": 0.19090000000000001,
+          "min": 0.17450000000000002
+        },
+        "p95": {
+          "max": 0.4883,
+          "median": 0.3745,
+          "min": 0.367
+        },
+        "p99": {
+          "max": 0.7569,
+          "median": 0.449,
+          "min": 0.4276
+        }
+      },
+      "ok": 1200,
+      "ok_per_s": {
+        "max": 4934.7076494136945,
+        "median": 4613.2749292727285,
+        "min": 3396.8718207402803
+      },
+      "params": {
+        "kind": "miss"
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        400,
+        400,
+        400
+      ],
+      "throughput_bytes_per_s": null,
+      "workload": "action_lookup"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "hit_rate": {
+          "max": 0.8325,
+          "median": 0.7975,
+          "min": 0.7975
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 0.5579979999999994,
+          "median": 0.5055262499999998,
+          "min": 0.5022505000000002
+        },
+        "p50": {
+          "max": 0.48950000000000005,
+          "median": 0.45740000000000003,
+          "min": 0.4529
+        },
+        "p95": {
+          "max": 1.0945,
+          "median": 1.0794000000000001,
+          "min": 0.9537
+        },
+        "p99": {
+          "max": 1.5640999999999998,
+          "median": 1.4276,
+          "min": 1.3343999999999998
+        }
+      },
+      "ok": 1200,
+      "ok_per_s": {
+        "max": 1987.9194137228067,
+        "median": 1975.7516006057654,
+        "min": 1790.0864119463206
+      },
+      "params": {
+        "kind": "mixed_80_20"
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        400,
+        400,
+        400
+      ],
+      "throughput_bytes_per_s": null,
+      "workload": "action_lookup"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 0.868675,
+          "median": 0.7651984375000002,
+          "min": 0.7377499999999999
+        },
+        "p50": {
+          "max": 0.8125,
+          "median": 0.7091000000000001,
+          "min": 0.6780999999999999
+        },
+        "p95": {
+          "max": 1.2819,
+          "median": 1.0736,
+          "min": 1.0315999999999999
+        },
+        "p99": null
+      },
+      "ok": 192,
+      "ok_per_s": {
+        "max": 1352.0622117625187,
+        "median": 1304.1529119289237,
+        "min": 1149.004315947462
+      },
+      "params": {
+        "clients": 1,
+        "size_bytes": 65536
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        64,
+        64,
+        64
+      ],
+      "throughput_bytes_per_s": {
+        "max": 88608749.11006843,
+        "median": 85468965.23617394,
+        "min": 75301146.84993286
+      },
+      "workload": "concurrent_download"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 1.0294445312500002,
+          "median": 0.9206867187499999,
+          "min": 0.8545511718749996
+        },
+        "p50": {
+          "max": 0.8371999999999999,
+          "median": 0.8337,
+          "min": 0.7226999999999999
+        },
+        "p95": {
+          "max": 1.5087,
+          "median": 1.395,
+          "min": 1.2712999999999999
+        },
+        "p99": {
+          "max": 2.7338,
+          "median": 2.6370999999999998,
+          "min": 2.1725
+        }
+      },
+      "ok": 768,
+      "ok_per_s": {
+        "max": 4249.886697356604,
+        "median": 4039.84932624466,
+        "min": 3402.8163622298016
+      },
+      "params": {
+        "clients": 4,
+        "size_bytes": 65536
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        256,
+        256,
+        256
+      ],
+      "throughput_bytes_per_s": {
+        "max": 278520574.5979624,
+        "median": 264755565.44477004,
+        "min": 223006973.11509228
+      },
+      "workload": "concurrent_download"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 1.2910300781250001,
+          "median": 1.2693800781249995,
+          "min": 1.0646724609374996
+        },
+        "p50": {
+          "max": 1.2104,
+          "median": 1.1888,
+          "min": 1.0161
+        },
+        "p95": {
+          "max": 2.0167,
+          "median": 1.9808000000000001,
+          "min": 1.5811
+        },
+        "p99": {
+          "max": 2.847,
+          "median": 2.5693,
+          "min": 2.0334
+        }
+      },
+      "ok": 1536,
+      "ok_per_s": {
+        "max": 7212.730469278276,
+        "median": 6189.787093084969,
+        "min": 4855.321840508367
+      },
+      "params": {
+        "clients": 8,
+        "size_bytes": 65536
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        512,
+        512,
+        512
+      ],
+      "throughput_bytes_per_s": {
+        "max": 472693504.0346211,
+        "median": 405653886.9324165,
+        "min": 318198372.13955635
+      },
+      "workload": "concurrent_download"
+    },
+    {
+      "errors": 0,
+      "extra": {},
+      "latency_ms": {
+        "mean": {
+          "max": 2.5786681640624973,
+          "median": 2.3151502929687484,
+          "min": 1.924987695312498
+        },
+        "p50": {
+          "max": 2.4696000000000002,
+          "median": 2.2095000000000002,
+          "min": 1.784
+        },
+        "p95": {
+          "max": 4.1885,
+          "median": 3.5345,
+          "min": 3.2631
+        },
+        "p99": {
+          "max": 5.0204,
+          "median": 4.387099999999999,
+          "min": 4.127
+        }
+      },
+      "ok": 3072,
+      "ok_per_s": {
+        "max": 8003.057418029231,
+        "median": 6730.59416554764,
+        "min": 6020.434200299375
+      },
+      "params": {
+        "clients": 16,
+        "size_bytes": 65536
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        1024,
+        1024,
+        1024
+      ],
+      "throughput_bytes_per_s": {
+        "max": 524488370.94796365,
+        "median": 441096219.23333013,
+        "min": 394555175.75081986
+      },
+      "workload": "concurrent_download"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "server_cpu_cores": {
+          "max": 0.9311557603448991,
+          "median": 0.9000287013264815,
+          "min": 0.8764818591752151
+        },
+        "server_peak_rss_bytes": {
+          "max": 16814080.0,
+          "median": 16277504.0,
+          "min": 16252928.0
+        }
+      },
+      "latency_ms": {
+        "mean": null,
+        "p50": null,
+        "p95": null,
+        "p99": null
+      },
+      "ok": 0,
+      "ok_per_s": null,
+      "params": {
+        "scope": "transfers+actions+concurrency"
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        0,
+        0,
+        0
+      ],
+      "throughput_bytes_per_s": null,
+      "workload": "server_resources"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "reject_rate": {
+          "max": 0.875,
+          "median": 0.818359375,
+          "min": 0.806640625
+        },
+        "server_cpu_cores": {
+          "max": 2.8327138734756123,
+          "median": 2.4259801342432166,
+          "min": 2.3839664465048744
+        },
+        "server_peak_rss_bytes": {
+          "max": 13922304.0,
+          "median": 13795328.0,
+          "min": 13504512.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 33.684349999999995,
+          "median": 30.052325252525236,
+          "min": 29.947370967741932
+        },
+        "p50": {
+          "max": 33.3607,
+          "median": 30.6412,
+          "min": 30.5271
+        },
+        "p95": {
+          "max": 48.307500000000005,
+          "median": 37.558099999999996,
+          "min": 35.4555
+        },
+        "p99": null
+      },
+      "ok": 256,
+      "ok_per_s": {
+        "max": 221.84622335430058,
+        "median": 216.49310043049326,
+        "min": 145.7421875355816
+      },
+      "params": {
+        "clients": 32,
+        "download_slots": 2,
+        "queue_timeout_ms": 20,
+        "size_bytes": 4194304
+      },
+      "rejects": 1280,
+      "reps": 3,
+      "samples_per_rep": [
+        64,
+        99,
+        93
+      ],
+      "throughput_bytes_per_s": {
+        "max": 930490501.9998363,
+        "median": 908037877.1080196,
+        "min": 611287040.14924
+      },
+      "workload": "saturation_download"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "final_physical_bytes": {
+          "max": 33554432.0,
+          "median": 33554432.0,
+          "min": 33554432.0
+        },
+        "gc_deleted_bytes": {
+          "max": 67108864.0,
+          "median": 67108864.0,
+          "min": 67108864.0
+        },
+        "gc_evicted_actions": {
+          "max": 64.0,
+          "median": 64.0,
+          "min": 64.0
+        },
+        "gc_runs": {
+          "max": 8.0,
+          "median": 8.0,
+          "min": 8.0
+        },
+        "publish_missing_blobs": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "uploads_rejected_507": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 19.97070208333334,
+          "median": 13.215536458333334,
+          "min": 9.275371875000001
+        },
+        "p50": {
+          "max": 17.9573,
+          "median": 10.9416,
+          "min": 8.6267
+        },
+        "p95": {
+          "max": 43.693599999999996,
+          "median": 25.148,
+          "min": 15.2066
+        },
+        "p99": null
+      },
+      "ok": 288,
+      "ok_per_s": {
+        "max": 85.1279215503639,
+        "median": 61.57311615126976,
+        "min": 39.797005424580576
+      },
+      "params": {
+        "capacity_bytes": 33554432,
+        "size_bytes": 1048576,
+        "uploads": 96
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        96,
+        96,
+        96
+      ],
+      "throughput_bytes_per_s": {
+        "max": 89263095.46759437,
+        "median": 64564091.84143384,
+        "min": 41730184.760085
+      },
+      "workload": "gc_pressure_upload"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "build_ms": {
+          "max": 462.9666,
+          "median": 445.0955,
+          "min": 442.7429
+        },
+        "downloaded_bytes": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "key_ms": {
+          "max": 68.527,
+          "median": 67.38560000000001,
+          "min": 56.0072
+        },
+        "published": [
+          "skipped",
+          "skipped",
+          "skipped"
+        ],
+        "restore_ms": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "result": [
+          "bypass",
+          "bypass",
+          "bypass"
+        ],
+        "total_ms": {
+          "max": 519.9088999999999,
+          "median": 514.6408,
+          "min": 510.9380000000001
+        },
+        "upload_ms": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "uploaded_bytes": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 531.8739,
+          "median": 530.9529,
+          "min": 521.5672
+        },
+        "p50": {
+          "max": 531.8739,
+          "median": 530.9529,
+          "min": 521.5672
+        },
+        "p95": {
+          "max": 531.8739,
+          "median": 530.9529,
+          "min": 521.5672
+        },
+        "p99": null
+      },
+      "ok": 3,
+      "ok_per_s": {
+        "max": 1.9172984804259163,
+        "median": 1.8834062305714878,
+        "min": 1.8801448990070766
+      },
+      "params": {
+        "mode": "disabled"
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        1,
+        1,
+        1
+      ],
+      "throughput_bytes_per_s": null,
+      "workload": "fixture_build"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "build_ms": {
+          "max": 452.1625,
+          "median": 433.0559,
+          "min": 419.0615
+        },
+        "downloaded_bytes": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "key_ms": {
+          "max": 62.074200000000005,
+          "median": 54.3881,
+          "min": 46.7692
+        },
+        "published": [
+          "created",
+          "created",
+          "created"
+        ],
+        "restore_ms": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "result": [
+          "miss",
+          "miss",
+          "miss"
+        ],
+        "total_ms": {
+          "max": 530.6301,
+          "median": 494.9213,
+          "min": 489.6791
+        },
+        "upload_ms": {
+          "max": 12.5689,
+          "median": 12.2484,
+          "min": 11.8023
+        },
+        "uploaded_bytes": {
+          "max": 154112.0,
+          "median": 154112.0,
+          "min": 154112.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 540.9762000000001,
+          "median": 503.56,
+          "min": 501.27049999999997
+        },
+        "p50": {
+          "max": 540.9762000000001,
+          "median": 503.56,
+          "min": 501.27049999999997
+        },
+        "p95": {
+          "max": 540.9762000000001,
+          "median": 503.56,
+          "min": 501.27049999999997
+        },
+        "p99": null
+      },
+      "ok": 3,
+      "ok_per_s": {
+        "max": 1.9949308806323134,
+        "median": 1.9858606720152514,
+        "min": 1.8485101562693516
+      },
+      "params": {
+        "mode": "cold"
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        1,
+        1,
+        1
+      ],
+      "throughput_bytes_per_s": {
+        "max": 307442.7878760071,
+        "median": 306044.9598856144,
+        "min": 284877.5972029823
+      },
+      "workload": "fixture_build"
+    },
+    {
+      "errors": 0,
+      "extra": {
+        "build_ms": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "downloaded_bytes": {
+          "max": 154112.0,
+          "median": 154112.0,
+          "min": 154112.0
+        },
+        "key_ms": {
+          "max": 57.7888,
+          "median": 56.8531,
+          "min": 56.7459
+        },
+        "published": [
+          "skipped",
+          "skipped",
+          "skipped"
+        ],
+        "restore_ms": {
+          "max": 11.662,
+          "median": 8.1205,
+          "min": 7.5489
+        },
+        "result": [
+          "hit",
+          "hit",
+          "hit"
+        ],
+        "total_ms": {
+          "max": 76.3878,
+          "median": 72.2794,
+          "min": 67.0482
+        },
+        "upload_ms": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "uploaded_bytes": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        }
+      },
+      "latency_ms": {
+        "mean": {
+          "max": 86.9457,
+          "median": 84.7181,
+          "min": 79.2014
+        },
+        "p50": {
+          "max": 86.9457,
+          "median": 84.7181,
+          "min": 79.2014
+        },
+        "p95": {
+          "max": 86.9457,
+          "median": 84.7181,
+          "min": 79.2014
+        },
+        "p99": null
+      },
+      "ok": 3,
+      "ok_per_s": {
+        "max": 12.62603943869679,
+        "median": 11.803853013700731,
+        "min": 11.501431353131897
+      },
+      "params": {
+        "mode": "warm"
+      },
+      "rejects": 0,
+      "reps": 3,
+      "samples_per_rep": [
+        1,
+        1,
+        1
+      ],
+      "throughput_bytes_per_s": {
+        "max": 1945824.1899764396,
+        "median": 1819115.395647447,
+        "min": 1772508.588693863
+      },
+      "workload": "fixture_build"
+    }
+  ],
+  "failed_trials": []
+}

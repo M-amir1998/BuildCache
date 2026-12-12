@@ -23,7 +23,10 @@ cargo test --workspace --locked
 
 if [ "${1:-}" != "--quick" ]; then
   step "release build"
-  cargo build --release --locked -p cache-cli
+  cargo build --release --locked -p cache-cli -p cache-bench
+
+  step "benchmark smoke (not a measurement)"
+  target/release/buildcache-bench --quick --reps 1 --out bench-results/ci-smoke
 fi
 
 step "secret scan"

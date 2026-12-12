@@ -9,7 +9,7 @@ Status labels: **planned** (not started), **implemented** (code exists), **teste
 | OS | Windows 11 Pro (x86_64), native; no Linux/WSL distro available |
 | Toolchain | Rust 1.95.0 stable, `x86_64-pc-windows-msvc` |
 | CPU / RAM | Intel Core i5-1335U, 15.6 GB RAM (often < 2 GB free) |
-| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB |
+| Disk | ~22.3 GiB free at start; 19.7 GiB after milestone 7 (below the 20 GiB warning threshold). Incremental compilation disabled and `target/debug/incremental` (1 GiB, project build cache) removed → 20.7 GiB free. At milestone 9: 21.6 GiB free, `target/` ≈ 1.8 GiB. At milestone 11, after the release build: 20.4 GiB free, `target/` ≈ 2.5 GiB (release 383 MiB) |
 | Not available | WSL Linux distro, running Docker daemon, Jenkins controller, cargo-audit, cargo-deny, gitleaks |
 
 Only Windows is verified. Linux/POSIX code paths compile in principle but are **unverified**.
@@ -29,14 +29,21 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 8 | Quotas and safe GC | verified remotely | 59dde92 |
 | 9 | Recovery and race tests | verified remotely | 325d10d |
 | 10 | Observability | verified remotely | 939bf44 |
-| 10a | GC re-eviction and early-reject drain fixes | tested | (this commit) |
-| 11 | Benchmarks | planned | |
+| 10a | GC re-eviction and early-reject drain fixes | verified remotely | 8d39bdd |
+| 11 | Benchmarks | tested | (this push: code commit + results commit) |
 | 12 | Jenkins and local CI parity | planned | |
 | 13 | Docs and visuals (P1) | planned | |
 
 "Verified remotely" means `git ls-remote origin main` returned the same SHA as the local commit after the push.
 
 ## Last validation
+
+Milestone 11 working tree:
+
+- `cargo test --workspace --locked` — 119 passed: the 115 below plus 4 benchmark unit tests (nearest-rank percentiles, spread, seeded payloads distinct across 1000 indices, civil date).
+- `buildcache-bench --reps 3` (release, clean tree at the code commit) completed every workload with 0 errors and 0 failed trials; results in docs/benchmarks.md, docs/benchmarks/summary.{json,csv}. `scripts/plot_bench.py` regenerated the three SVGs byte-identically on a second run.
+- Found while building the benchmark: the first payload generator forced the low seed bit, so indices 0 and 1 produced identical bytes (would have made two "cold" uploads duplicates); whole-store statistics contaminated the dedup figure; and the first timed build mode paid alone for cold caches. All three fixed before the measured run.
+- `scripts/ci.ps1` run in full for the first time (toolchain, fmt, clippy, tests, release build, benchmark smoke, secret scan): exit 0. Its first attempt failed at the secret scan because `bash` in plain Windows PowerShell is the WSL launcher with no distribution; the step now runs `scripts/secret-scan.ps1`, a native port tested against a planted key and a planted private path (both reported, exit 1). `scripts/ci.sh` was not run end to end in this milestone; its steps were run individually from Git Bash.
 
 Milestone 10 working tree:
 
@@ -65,6 +72,8 @@ A truncated response body was classified as a non-retryable protocol error (now 
 13. The server drains bodies it rejects early (bounded by size, 8 MiB for manifests and 5 s) so clients receive the status code instead of a connection reset — found because Windows reset an oversized-manifest request in an existing test.
 14. Fault injection exits the process (`exit`, no destructors) instead of `abort`, to avoid Windows Error Reporting; it models a crash or kill, not power loss.
 15. A full reconcile runs at startup only when the `OPEN` marker shows the previous process died with the store open, keeping normal startup bounded.
+16. Benchmarks run the client with retries disabled so that rejections are counted, and report the median and min–max of per-repetition percentiles rather than pooling samples across repetitions.
+17. The Windows CI script uses a PowerShell port of the secret scan instead of depending on which `bash` the PATH resolves to.
 
 ## Blockers
 

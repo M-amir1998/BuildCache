@@ -19,6 +19,7 @@ Run the second command twice: the first run compiles the fixture and uploads the
 ## Documentation
 
 - [Protocol](docs/protocol.md) · [CLI and `run` config](docs/cli.md) · [Cache keys and hermeticity](docs/cache-key.md) · [Storage and durability](docs/storage.md)
+- [Demo](docs/demo.md) · [Observability](docs/observability.md) · [Benchmarks](docs/benchmarks.md): a warm hit builds the example fixture in 85 ms instead of 531 ms (loopback, 3 repetitions)
 
 ## License
 
