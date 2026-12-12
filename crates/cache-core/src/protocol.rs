@@ -95,6 +95,25 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
+    /// The wire name (same as the serialized form).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::BadRequest => "bad_request",
+            ErrorCode::Unauthorized => "unauthorized",
+            ErrorCode::Forbidden => "forbidden",
+            ErrorCode::NotFound => "not_found",
+            ErrorCode::Conflict => "conflict",
+            ErrorCode::MissingBlobs => "missing_blobs",
+            ErrorCode::DigestMismatch => "digest_mismatch",
+            ErrorCode::PayloadTooLarge => "payload_too_large",
+            ErrorCode::InsufficientStorage => "insufficient_storage",
+            ErrorCode::Overloaded => "overloaded",
+            ErrorCode::Timeout => "timeout",
+            ErrorCode::Unavailable => "unavailable",
+            ErrorCode::Internal => "internal",
+        }
+    }
+
     pub fn is_retryable(self) -> bool {
         matches!(
             self,
@@ -168,6 +187,35 @@ pub enum VerifyOutcome {
 pub struct VerifyResponse {
     pub digest: Digest,
     pub outcome: VerifyOutcome,
+}
+
+#[cfg(test)]
+mod error_code_tests {
+    use super::ErrorCode;
+
+    #[test]
+    fn as_str_matches_serialized_form() {
+        for c in [
+            ErrorCode::BadRequest,
+            ErrorCode::Unauthorized,
+            ErrorCode::Forbidden,
+            ErrorCode::NotFound,
+            ErrorCode::Conflict,
+            ErrorCode::MissingBlobs,
+            ErrorCode::DigestMismatch,
+            ErrorCode::PayloadTooLarge,
+            ErrorCode::InsufficientStorage,
+            ErrorCode::Overloaded,
+            ErrorCode::Timeout,
+            ErrorCode::Unavailable,
+            ErrorCode::Internal,
+        ] {
+            assert_eq!(
+                serde_json::to_string(&c).unwrap(),
+                format!("\"{}\"", c.as_str())
+            );
+        }
+    }
 }
 
 #[cfg(test)]

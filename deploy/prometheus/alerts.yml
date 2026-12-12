@@ -1,0 +1,78 @@
+# Example Prometheus alerting rules for BuildCache.
+# Syntax-checked only: not loaded into a Prometheus server, and alert
+# delivery has not been tested. Adjust thresholds to your deployment.
+# The scrape job is assumed to be named "buildcache".
+groups:
+  - name: buildcache
+    rules:
+      - alert: BuildCacheDown
+        expr: up{job="buildcache"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "BuildCache target {{ $labels.instance }} is down"
+          description: "Builds fall back to local execution while the cache is unreachable."
+
+      - alert: BuildCacheCapacityHigh
+        expr: buildcache_stored_bytes / buildcache_capacity_bytes > 0.95
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "BuildCache is above 95% of capacity"
+          description: "GC cannot free space: remaining data is referenced or inside the grace period. Raise capacity, shorten the action TTL or invalidate a namespace."
+
+      - alert: BuildCacheInsufficientStorage
+        expr: sum(rate(buildcache_http_requests_total{status="507"}[5m])) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "BuildCache is refusing uploads with 507"
+          description: "Capacity or a namespace quota is exhausted; new results are not being cached."
+
+      - alert: BuildCacheInternalErrors
+        expr: |
+          sum(rate(buildcache_http_requests_total{status="500"}[5m]))
+            / sum(rate(buildcache_http_requests_total[5m])) > 0.01
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "More than 1% of BuildCache requests fail with 500"
+          description: "Look up request_id values in the server log; check disk space, permissions and database locks."
+
+      - alert: BuildCacheStorageErrors
+        expr: increase(buildcache_storage_errors_total[10m]) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: "BuildCache reported internal storage errors"
+
+      - alert: BuildCacheCorruptionDetected
+        expr: increase(buildcache_corruption_events_total[1h]) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: "BuildCache found missing or corrupt blobs"
+          description: "Affected entries were invalidated and clients rebuilt. Run `buildcache scrub`, inspect quarantine/ and check the disk."
+
+      - alert: BuildCacheGcStalled
+        expr: |
+          (time() - buildcache_gc_last_run_timestamp_seconds > 1800)
+            and (time() - buildcache_start_time_seconds > 1800)
+        labels:
+          severity: ticket
+        annotations:
+          summary: "No BuildCache GC pass completed in 30 minutes"
+          description: "Check gc.interval_secs and GC errors in the log."
+
+      - alert: BuildCacheOverloaded
+        expr: sum(rate(buildcache_admission_rejects_total[5m])) > 1
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "BuildCache is shedding load (503)"
+          description: "Transfer slots are exhausted; raise limits.max_concurrent_* or investigate slow clients."

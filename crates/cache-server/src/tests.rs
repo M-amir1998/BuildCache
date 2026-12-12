@@ -905,3 +905,62 @@ async fn client_disconnect_mid_upload_releases_everything() {
     assert_eq!(c.put(&url).body(data).send().await.unwrap().status(), 201);
     srv.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn documented_metric_families_are_exported() {
+    let doc = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/observability.md"),
+    )
+    .unwrap();
+    // Table rows: | `name` | type | labels | meaning |
+    let families: Vec<(String, String)> = doc
+        .lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("| `buildcache_")?;
+            let (name, rest) = rest.split_once('`')?;
+            let kind = rest.trim_start_matches(" |").split('|').next()?.trim();
+            Some((format!("buildcache_{name}"), kind.to_owned()))
+        })
+        .collect();
+    assert!(families.len() >= 25, "parsed {families:?}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start(config(dir.path(), "")).await.unwrap();
+    let base = srv.base_url();
+    let c = reqwest::Client::new();
+    // Request families get their first samples from this request.
+    c.get(format!("{base}/healthz")).send().await.unwrap();
+    let text = c
+        .get(format!("{base}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    for (name, kind) in &families {
+        let family = if kind == "counter" {
+            name.strip_suffix("_total").unwrap_or(name)
+        } else {
+            name.as_str()
+        };
+        assert!(
+            text.contains(&format!("# TYPE {family} {kind}")),
+            "{family} ({kind}) is documented but not exported"
+        );
+    }
+    // And nothing is exported that the documentation does not mention.
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("# TYPE ") {
+            let family = rest.split(' ').next().unwrap();
+            assert!(
+                families
+                    .iter()
+                    .any(|(n, _)| n == family || n.strip_suffix("_total") == Some(family)),
+                "{family} is exported but not documented"
+            );
+        }
+    }
+    assert!(text.contains("buildcache_build_info{version=\""));
+    srv.shutdown().await.unwrap();
+}

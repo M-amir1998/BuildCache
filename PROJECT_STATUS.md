@@ -27,8 +27,8 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 7 | Cold/warm build demo (P0 gate) | verified remotely | d0302c3 |
 | 7a | P0 follow-ups (stdout, clean_env key, docs) | verified remotely | 2c0cbe9 |
 | 8 | Quotas and safe GC | verified remotely | 59dde92 |
-| 9 | Recovery and race tests | tested | (this commit) |
-| 10 | Observability | planned | |
+| 9 | Recovery and race tests | verified remotely | 325d10d |
+| 10 | Observability | tested | (this commit) |
 | 11 | Benchmarks | planned | |
 | 12 | Jenkins and local CI parity | planned | |
 | 13 | Docs and visuals (P1) | planned | |
@@ -37,15 +37,15 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 
 ## Last validation
 
-Milestone 9 working tree:
+Milestone 10 working tree:
 
-- `cargo test --workspace --locked` — 110 passed: core 27, storage 46, server 16, client 11, cli 3, run 5, crash (real server kill) 2.
-- Storage crash harness: child processes stopped at all 8 fault points (staging write/sync, after publish, after row commit, before/after manifest commit, after GC mark/unlink) plus 32 concurrent uploads in flight; after reopen the store is consistent and accepts new work. GC race stress test (4 writers, 2 readers, 60 GC passes, eviction forced). Storage suite run 5 times in a row without failure.
-- Real `buildcache serve` hard-killed mid-upload and mid-download, restarted on the same root: temp removed, unclean shutdown reported, acknowledged blob and manifest intact (run 3 times).
-- Client disconnect mid-upload releases reservation, slot and temp file; a download cut short leaves no file; toolchain fingerprint change misses; a read-only token builds but cannot publish, no token bypasses (strict: exit 6); links and junctions in input/output/working-dir paths are refused (tested with real junctions on Windows).
+- `cargo test --workspace --locked` — 113 passed: core 28, storage 46, server 17 + access-log 1, client 11, cli 3, run 5, crash (real server kill) 2.
+- New: every metric family in docs/observability.md is exported and every exported family is documented (scrape test); the JSON access log carries request_id, op, ns, status, outcome, bytes and duration_ms and contains no token or payload bytes (separate test binary with a process-wide subscriber); `ErrorCode::as_str` matches the wire form.
+- deploy/prometheus/alerts.yml parsed with PyYAML (8 rules); deploy/grafana/buildcache-dashboard.json parsed as JSON (12 panels). Neither was loaded into Prometheus or Grafana; no alert delivery was tested.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings` clean; `cargo fmt --check` clean.
 
-Findings fixed in this milestone: a truncated response body was classified as a non-retryable protocol error (now `unavailable`, retried); crash orphans (file published, row not committed) were invisible but never reclaimed (now removed by the reconcile that runs after an unclean shutdown); paths through linked parent directories were followed.
+Milestone 9 findings fixed (kept for reference):
+A truncated response body was classified as a non-retryable protocol error (now `unavailable`, retried); crash orphans (file published, row not committed) were invisible but never reclaimed (now removed by the reconcile that runs after an unclean shutdown); paths through linked parent directories were followed.
 
 ## Decisions made without user guidance
 

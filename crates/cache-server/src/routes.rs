@@ -33,6 +33,56 @@ use crate::metrics::{
 
 const DOWNLOAD_CHUNK: usize = 64 * 1024;
 
+pub(crate) const BLOB_ROUTE: &str = "/v1/namespaces/{ns}/blobs/{hash}/{size}";
+pub(crate) const VERIFY_ROUTE: &str = "/v1/namespaces/{ns}/blobs/{hash}/{size}/verify";
+pub(crate) const ACTION_ROUTE: &str = "/v1/namespaces/{ns}/actions/{key}";
+
+/// What a request achieved, recorded by the handler (or by [`ApiError`]) in
+/// the response extensions for the access log. Always a fixed string.
+#[derive(Debug, Clone, Copy)]
+pub struct Outcome(pub &'static str);
+
+fn with_outcome(mut r: Response, o: &'static str) -> Response {
+    r.extensions_mut().insert(Outcome(o));
+    r
+}
+
+/// Fixed operation name for the access log.
+fn operation(method: &axum::http::Method, route: &str) -> &'static str {
+    match (method.as_str(), route) {
+        ("GET", "/healthz") => "healthz",
+        ("GET", "/readyz") => "readyz",
+        ("GET", "/metrics") => "metrics",
+        ("HEAD", BLOB_ROUTE) => "stat_blob",
+        ("GET", BLOB_ROUTE) => "get_blob",
+        ("PUT", BLOB_ROUTE) => "put_blob",
+        ("POST", VERIFY_ROUTE) => "verify_blob",
+        ("GET", ACTION_ROUTE) => "get_action",
+        ("PUT", ACTION_ROUTE) => "put_action",
+        ("DELETE", ACTION_ROUTE) => "delete_action",
+        ("GET", "/v1/admin/stats") => "admin_stats",
+        ("POST", "/v1/admin/gc") => "admin_gc",
+        ("POST", "/v1/admin/scrub") => "admin_scrub",
+        ("POST", "/v1/admin/reconcile") => "admin_reconcile",
+        _ => "other",
+    }
+}
+
+/// The namespace in a `/v1/namespaces/{ns}/...` path, only if it is valid
+/// (so arbitrary client strings never reach the log).
+fn namespace_of(path: &str) -> Option<String> {
+    let rest = path.strip_prefix("/v1/namespaces/")?;
+    let ns = rest.split('/').next()?;
+    Namespace::new(ns).ok().map(|n| n.as_str().to_owned())
+}
+
+fn content_length(h: &HeaderMap) -> u64 {
+    h.get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
 // ------------------------------------------------------------------ helpers
 
 fn parse_blob_path(ns: &str, hash: &str, size: &str) -> Result<(Namespace, Digest), ApiError> {
@@ -130,8 +180,12 @@ fn next_request_id() -> String {
     format!("{tag:08x}-{n:08x}")
 }
 
-/// Assigns a request id, records metrics and writes one structured log line.
+/// Assigns a request id, records metrics and writes one structured log line
+/// per request. Handler events are emitted inside a span that carries the
+/// request id. Logged fields are bounded: fixed operation and outcome names,
+/// a validated namespace, sizes and timings; never tokens, keys or content.
 pub async fn observe(State(app): State<AppState>, req: Request, next: Next) -> Response {
+    use tracing::Instrument;
     let id = next_request_id();
     let method = method_label(req.method());
     let route = req
@@ -139,13 +193,30 @@ pub async fn observe(State(app): State<AppState>, req: Request, next: Next) -> R
         .get::<MatchedPath>()
         .map(|m| m.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".into());
+    let op = operation(req.method(), &route);
+    let ns = namespace_of(req.uri().path());
+    let request_bytes = content_length(req.headers());
     let start = Instant::now();
-    let mut resp = REQUEST_ID.scope(id.clone(), next.run(req)).await;
+    let span = tracing::info_span!("request", request_id = %id, op);
+    let mut resp = REQUEST_ID
+        .scope(id.clone(), next.run(req).instrument(span))
+        .await;
     let elapsed = start.elapsed();
     if let Ok(v) = HeaderValue::from_str(&id) {
         resp.headers_mut().insert(REQUEST_ID_HEADER, v);
     }
     let status = resp.status().as_u16();
+    let bytes = match method {
+        "PUT" | "POST" => request_bytes,
+        "GET" => content_length(resp.headers()),
+        _ => 0,
+    };
+    let outcome = match resp.extensions().get::<Outcome>().map(|o| o.0) {
+        Some("not_found") if matches!(op, "stat_blob" | "get_blob" | "get_action") => "miss",
+        Some(o) => o,
+        None if resp.status().is_success() => "ok",
+        None => "error",
+    };
     app.metrics
         .requests
         .get_or_create(&RequestLabels {
@@ -162,9 +233,13 @@ pub async fn observe(State(app): State<AppState>, req: Request, next: Next) -> R
         .observe(elapsed.as_secs_f64());
     tracing::info!(
         request_id = %id,
-        method = %method,
+        op,
+        method,
         route = %route,
+        ns = ns.as_deref().unwrap_or(""),
         status,
+        outcome,
+        bytes,
         duration_ms = elapsed.as_secs_f64() * 1000.0,
         "request"
     );
@@ -241,14 +316,17 @@ pub async fn head_blob(
                     result: "hit",
                 })
                 .inc();
-            Ok((
-                StatusCode::OK,
-                [
-                    (header::CONTENT_LENGTH, len.to_string()),
-                    (header::ETAG, format!("\"{}\"", digest.hash)),
-                ],
-            )
-                .into_response())
+            Ok(with_outcome(
+                (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_LENGTH, len.to_string()),
+                        (header::ETAG, format!("\"{}\"", digest.hash)),
+                    ],
+                )
+                    .into_response(),
+                "hit",
+            ))
         }
         None => {
             app.metrics
@@ -328,6 +406,7 @@ pub async fn get_blob(
             "private, max-age=31536000, immutable",
         )
         .body(Body::from_stream(stream))
+        .map(|r| with_outcome(r, "hit"))
         .map_err(|_| ApiError::new(ErrorCode::Internal, "failed to build response"))
 }
 
@@ -409,11 +488,14 @@ pub async fn put_blob(
             outcome: outcome_label(outcome),
         })
         .inc();
-    Ok((
-        put_status(outcome),
-        Json(PutBlobResponse { digest, outcome }),
-    )
-        .into_response())
+    Ok(with_outcome(
+        (
+            put_status(outcome),
+            Json(PutBlobResponse { digest, outcome }),
+        )
+            .into_response(),
+        outcome_label(outcome),
+    ))
 }
 
 /// Bytes of an oversized request body read and discarded before replying, so
@@ -467,7 +549,19 @@ pub async fn verify_blob(
     let outcome = app.store.verify_blob(&ns, digest).await.inspect_err(|e| {
         record_storage_error(&app, e);
     })?;
-    Ok(Json(VerifyResponse { digest, outcome }).into_response())
+    let label = match outcome {
+        cache_core::protocol::VerifyOutcome::Ok => "ok",
+        cache_core::protocol::VerifyOutcome::Corrupt => "corrupt",
+        cache_core::protocol::VerifyOutcome::Missing => "missing",
+    };
+    app.metrics
+        .blob_verifications
+        .get_or_create(&OutcomeLabels { outcome: label })
+        .inc();
+    Ok(with_outcome(
+        Json(VerifyResponse { digest, outcome }).into_response(),
+        label,
+    ))
 }
 
 // ------------------------------------------------------------------ actions
@@ -489,7 +583,7 @@ pub async fn get_action(
                     result: "hit",
                 })
                 .inc();
-            Ok(Json(entry).into_response())
+            Ok(with_outcome(Json(entry).into_response(), "hit"))
         }
         Ok(None) => {
             app.metrics
@@ -538,14 +632,17 @@ pub async fn put_action(
                     outcome: outcome_label(outcome),
                 })
                 .inc();
-            Ok((
-                put_status(outcome),
-                Json(PutActionResponse {
-                    manifest_digest,
-                    outcome,
-                }),
-            )
-                .into_response())
+            Ok(with_outcome(
+                (
+                    put_status(outcome),
+                    Json(PutActionResponse {
+                        manifest_digest,
+                        outcome,
+                    }),
+                )
+                    .into_response(),
+                outcome_label(outcome),
+            ))
         }
         Err(e) => {
             app.metrics
@@ -569,7 +666,10 @@ pub async fn delete_action(
     let key = ActionKey::parse(&key)?;
     principal.require(&ns, Need::Write)?;
     if app.store.invalidate_action(&ns, key).await? {
-        Ok(StatusCode::NO_CONTENT.into_response())
+        Ok(with_outcome(
+            StatusCode::NO_CONTENT.into_response(),
+            "deleted",
+        ))
     } else {
         Err(ApiError::new(ErrorCode::NotFound, "action not found"))
     }
@@ -582,7 +682,12 @@ pub async fn stats(
     principal: Principal,
 ) -> Result<Response, ApiError> {
     principal.require_admin()?;
-    Ok(Json(app.store.stats().await?).into_response())
+    let stats = app.store.stats().await?;
+    let mut v = serde_json::to_value(&stats)
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "failed to encode stats"))?;
+    v["counters"] = serde_json::to_value(app.store.counters())
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "failed to encode stats"))?;
+    Ok(Json(v).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -608,6 +713,7 @@ pub async fn admin_gc(
     Query(q): Query<DryRun>,
 ) -> Result<Response, ApiError> {
     principal.require_admin()?;
+    let t = Instant::now();
     let report = app
         .store
         .gc(GcOptions {
@@ -616,7 +722,7 @@ pub async fn admin_gc(
             reserve_bytes: 0,
         })
         .await?;
-    tracing::info!(?report, "admin gc");
+    crate::log_gc("admin", &report, t.elapsed());
     Ok(Json(report).into_response())
 }
 
@@ -630,8 +736,9 @@ pub async fn admin_scrub(
         .max_blobs
         .unwrap_or(app.gc.scrub_max_blobs_per_run)
         .clamp(1, MAX_SCRUB_PER_REQUEST);
+    let t = Instant::now();
     let report = app.store.scrub(q.dry_run, max).await?;
-    tracing::info!(?report, "admin scrub");
+    crate::log_scrub("admin", &report, t.elapsed());
     Ok(Json(report).into_response())
 }
 
@@ -641,7 +748,19 @@ pub async fn admin_reconcile(
     Query(q): Query<DryRun>,
 ) -> Result<Response, ApiError> {
     principal.require_admin()?;
+    let t = Instant::now();
     let report = app.store.reconcile(q.dry_run).await?;
-    tracing::info!(?report, "admin reconcile");
+    tracing::info!(
+        dry_run = report.dry_run,
+        files_scanned = report.files_scanned,
+        orphan_files = report.orphan_files,
+        orphan_files_removed = report.orphan_files_removed,
+        unknown_files = report.unknown_files,
+        missing_files = report.missing_files,
+        rows_removed = report.rows_removed,
+        actions_invalidated = report.actions_invalidated,
+        duration_ms = t.elapsed().as_secs_f64() * 1000.0,
+        "reconcile"
+    );
     Ok(Json(report).into_response())
 }

@@ -291,6 +291,7 @@ impl Inner {
             }
             let k = &self.counters;
             k.gc_runs.fetch_add(1, Ordering::Relaxed);
+            k.gc_last_run_unix.store(now, Ordering::Relaxed);
             k.gc_deleted_blobs
                 .fetch_add(report.deleted_blobs, Ordering::Relaxed);
             k.gc_deleted_bytes
@@ -416,6 +417,9 @@ impl Inner {
                 continue;
             };
             report.scanned += 1;
+            self.counters
+                .scrub_blobs_checked
+                .fetch_add(1, Ordering::Relaxed);
             let outcome = self.check_and_quarantine(ns_id, &hash, size, dry_run)?;
             match outcome {
                 VerifyOutcome::Ok => {}

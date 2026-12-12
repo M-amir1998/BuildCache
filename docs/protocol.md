@@ -23,7 +23,7 @@ digest encoding, manifest format and auth conventions differ.
 |---|---|---|---|
 | `GET /healthz` | none | 200 | Liveness; does not touch the database |
 | `GET /readyz` | none | 200 / 503 | 503 during startup recovery and shutdown drain |
-| `GET /metrics` | admin (unless `metrics.public`) | 200 | Prometheus/OpenMetrics text |
+| `GET /metrics` | admin (unless `metrics.public`) | 200 | Prometheus/OpenMetrics text; see [observability.md](observability.md) |
 | `HEAD /v1/namespaces/{ns}/blobs/{hash}/{size}` | read | 200 + `Content-Length` | 404 if absent or damaged |
 | `GET  /v1/namespaces/{ns}/blobs/{hash}/{size}` | read | 200 stream | `ETag: "<hash>"`, immutable; client must verify |
 | `PUT  /v1/namespaces/{ns}/blobs/{hash}/{size}` | write | 201 created / 200 already present | Body is streamed, hashed and length-checked server-side |
@@ -31,7 +31,7 @@ digest encoding, manifest format and auth conventions differ.
 | `PUT  /v1/namespaces/{ns}/actions/{key}` | write | 201 created / 200 unchanged | Body: `ActionResult` JSON |
 | `DELETE /v1/namespaces/{ns}/actions/{key}` | write | 204 | Explicit invalidation |
 | `POST /v1/namespaces/{ns}/blobs/{hash}/{size}/verify` | read | 200 `{"digest","outcome"}` | Server re-hashes the blob: `ok`, `corrupt` (quarantined, actions invalidated) or `missing` |
-| `GET /v1/admin/stats` | admin | 200 | Counts and byte totals |
+| `GET /v1/admin/stats` | admin | 200 | Counts, byte totals and storage event counters (`counters`) |
 | `POST /v1/admin/gc?dry_run=` | admin | 200 report | One GC pass (expire, evict, collect) |
 | `POST /v1/admin/scrub?dry_run=&max_blobs=` | admin | 200 report | Re-hash up to `max_blobs` (default `gc.scrub_max_blobs_per_run`, max 100 000) |
 | `POST /v1/admin/reconcile?dry_run=` | admin | 200 report | Remove orphan files and rows whose file is missing |

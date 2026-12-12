@@ -216,16 +216,21 @@ pub struct Counters {
     pub gc_deleted_blobs: std::sync::atomic::AtomicU64,
     pub gc_deleted_bytes: std::sync::atomic::AtomicU64,
     pub gc_evicted_actions: std::sync::atomic::AtomicU64,
+    pub scrub_blobs_checked: std::sync::atomic::AtomicU64,
+    /// Unix time of the last completed (non-dry-run) GC pass; 0 if none.
+    pub gc_last_run_unix: std::sync::atomic::AtomicI64,
 }
 
 /// Point-in-time copy of [`Counters`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CounterSnapshot {
     pub corruption_events: u64,
     pub gc_runs: u64,
     pub gc_deleted_blobs: u64,
     pub gc_deleted_bytes: u64,
     pub gc_evicted_actions: u64,
+    pub scrub_blobs_checked: u64,
+    pub gc_last_run_unix: i64,
 }
 
 impl Drop for Inner {
@@ -421,6 +426,8 @@ impl Store {
             gc_deleted_blobs: c.gc_deleted_blobs.load(Relaxed),
             gc_deleted_bytes: c.gc_deleted_bytes.load(Relaxed),
             gc_evicted_actions: c.gc_evicted_actions.load(Relaxed),
+            scrub_blobs_checked: c.scrub_blobs_checked.load(Relaxed),
+            gc_last_run_unix: c.gc_last_run_unix.load(Relaxed),
         }
     }
 }

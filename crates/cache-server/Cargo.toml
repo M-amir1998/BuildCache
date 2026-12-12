@@ -29,3 +29,4 @@ tracing = "0.1.44"
 futures-util = "0.3.34"
 reqwest = { version = "0.13.5", default-features = false, features = ["stream", "json"] }
 tempfile = "3.27.0"
+tracing-subscriber = { version = "0.3.23", features = ["json"] }

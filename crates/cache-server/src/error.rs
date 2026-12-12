@@ -96,6 +96,8 @@ impl IntoResponse for ApiError {
         };
         let json = serde_json::to_vec(&body).unwrap_or_default();
         let mut resp = (status, json).into_response();
+        resp.extensions_mut()
+            .insert(crate::routes::Outcome(self.code.as_str()));
         resp.headers_mut().insert(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/json"),

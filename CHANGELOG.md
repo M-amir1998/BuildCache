@@ -15,3 +15,6 @@ All notable changes are recorded here. The project has not published a release y
 - Startup runs a full reconcile after an unclean shutdown (detected with an `OPEN` marker), removing crash orphans.
 - A response body cut short is now a retryable transport error in the client.
 - `buildcache run` refuses input, output and working-directory paths that pass through symbolic links or junctions.
+- Structured access log (request id, operation, namespace, status, outcome, bytes, duration) with handler events inside a request span; structured GC, scrub and reconcile log lines.
+- New metrics: dedup ratio, blob verifications, scrub progress, last GC time, build info, start time; fixed-label series start at zero. Every metric is documented in docs/observability.md, enforced by a test.
+- Example Prometheus alert rules and a Grafana dashboard under deploy/ (syntax-checked only).

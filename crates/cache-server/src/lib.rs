@@ -12,7 +12,7 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod metrics;
-mod routes;
+pub(crate) mod routes;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -71,21 +71,18 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(routes::readyz))
         .route("/metrics", get(routes::metrics))
         .route(
-            "/v1/namespaces/{ns}/blobs/{hash}/{size}",
+            routes::BLOB_ROUTE,
             get(routes::get_blob)
                 .head(routes::head_blob)
                 .put(routes::put_blob),
         )
         .route(
-            "/v1/namespaces/{ns}/actions/{key}",
+            routes::ACTION_ROUTE,
             get(routes::get_action)
                 .put(routes::put_action)
                 .delete(routes::delete_action),
         )
-        .route(
-            "/v1/namespaces/{ns}/blobs/{hash}/{size}/verify",
-            post(routes::verify_blob),
-        )
+        .route(routes::VERIFY_ROUTE, post(routes::verify_blob))
         .route("/v1/admin/stats", get(routes::stats))
         .route("/v1/admin/gc", post(routes::admin_gc))
         .route("/v1/admin/scrub", post(routes::admin_scrub))
@@ -258,20 +255,17 @@ fn spawn_background(app: AppState, mut stopping: watch::Receiver<bool>) -> JoinH
                         max_deletions: app.gc.max_deletions_per_run,
                         reserve_bytes: 0,
                     };
+                    let t = std::time::Instant::now();
                     match app.store.try_gc(opts).await {
-                        Ok(Some(r)) if r.deleted_blobs + r.evicted_actions + r.expired_actions > 0 => {
-                            tracing::info!(report = ?r, "scheduled gc");
-                        }
-                        Ok(_) => {}
+                        Ok(Some(r)) => log_gc("scheduled", &r, t.elapsed()),
+                        Ok(None) => tracing::debug!("scheduled gc skipped: a pass is running"),
                         Err(e) => tracing::warn!(error = %e, "scheduled gc failed"),
                     }
                 }
                 _ = tick(&mut scrub) => {
+                    let t = std::time::Instant::now();
                     match app.store.scrub(false, app.gc.scrub_max_blobs_per_run).await {
-                        Ok(r) if r.corrupt + r.missing > 0 => {
-                            tracing::warn!(report = ?r, "scheduled scrub found damaged blobs");
-                        }
-                        Ok(_) => {}
+                        Ok(r) => log_scrub("scheduled", &r, t.elapsed()),
                         Err(e) => tracing::warn!(error = %e, "scheduled scrub failed"),
                     }
                 }
@@ -279,6 +273,59 @@ fn spawn_background(app: AppState, mut stopping: watch::Receiver<bool>) -> JoinH
             }
         }
     })
+}
+
+/// One structured line per GC pass (debug level when it changed nothing).
+pub(crate) fn log_gc(trigger: &'static str, r: &cache_storage::GcReport, took: Duration) {
+    macro_rules! emit {
+        ($lvl:ident) => {
+            tracing::$lvl!(
+                trigger,
+                dry_run = r.dry_run,
+                expired_actions = r.expired_actions,
+                evicted_actions = r.evicted_actions,
+                candidate_blobs = r.candidate_blobs,
+                deleted_blobs = r.deleted_blobs,
+                deleted_bytes = r.deleted_bytes,
+                skipped_pinned = r.skipped_pinned,
+                used_bytes_before = r.used_bytes_before,
+                used_bytes_after = r.used_bytes_after,
+                duration_ms = took.as_secs_f64() * 1000.0,
+                "gc"
+            )
+        };
+    }
+    if trigger == "admin" || r.deleted_blobs + r.evicted_actions + r.expired_actions > 0 {
+        emit!(info);
+    } else {
+        emit!(debug);
+    }
+}
+
+/// One structured line per scrub pass; a warning when it found damage.
+pub(crate) fn log_scrub(trigger: &'static str, r: &cache_storage::ScrubReport, took: Duration) {
+    macro_rules! emit {
+        ($lvl:ident) => {
+            tracing::$lvl!(
+                trigger,
+                dry_run = r.dry_run,
+                scanned = r.scanned,
+                corrupt = r.corrupt,
+                missing = r.missing,
+                quarantined = r.quarantined,
+                completed_cycle = r.completed_cycle,
+                duration_ms = took.as_secs_f64() * 1000.0,
+                "scrub"
+            )
+        };
+    }
+    if r.corrupt + r.missing > 0 {
+        emit!(warn);
+    } else if trigger == "admin" {
+        emit!(info);
+    } else {
+        emit!(debug);
+    }
 }
 
 /// Run until Ctrl-C (or SIGTERM on Unix), then shut down gracefully.
