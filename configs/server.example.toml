@@ -1,0 +1,55 @@
+# Example BuildCache server configuration. Contains no secrets.
+# Copy to configs/local.toml (git-ignored) and adjust.
+# Relative paths are resolved against this file's directory.
+
+listen = "127.0.0.1:8080"          # non-loopback requires auth.mode = "token"
+
+[storage]
+root = "../data"
+capacity_bytes = 1073741824        # 1 GiB of unique physical blob bytes
+max_blob_bytes = 67108864          # 64 MiB per blob
+# namespace_quota_bytes = 536870912
+# action_ttl_secs = 604800         # expire action entries after 7 days
+unreferenced_grace_secs = 900      # never collect unreferenced blobs younger than this
+high_water = 0.90                  # GC evicts above 90 % of capacity ...
+low_water = 0.75                   # ... down to 75 %
+blocking_tasks = 16
+
+[limits]
+max_concurrent_uploads = 32
+max_concurrent_downloads = 64
+max_manifest_bytes = 1048576
+transfer_timeout_secs = 300
+queue_timeout_ms = 2000
+shutdown_grace_secs = 15
+
+[auth]
+mode = "none"                      # development only; loopback only
+# mode = "token"
+#
+# [[auth.tokens]]
+# name = "ci-trusted"              # trusted CI: read + write on main
+# token_env = "BUILDCACHE_TOKEN_CI"  # secret comes from the environment ...
+# namespaces = ["main"]
+# access = ["read", "write"]
+#
+# [[auth.tokens]]
+# name = "pull-requests"           # untrusted PR builds: read only
+# sha256 = "<sha256 of the token>" # ... or as a SHA-256 hash of the token
+# namespaces = ["main"]
+# access = ["read"]
+#
+# [[auth.tokens]]
+# name = "ops"
+# token_file = "/run/secrets/buildcache-admin"
+# admin = true                     # stats, metrics, gc, scrub
+
+[metrics]
+public = false                     # with token auth, /metrics needs an admin token
+
+[log]
+format = "text"                    # or "json"
+
+[gc]
+interval_secs = 300                # 0 disables automatic GC
+max_deletions_per_run = 10000

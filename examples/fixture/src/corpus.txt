@@ -1,0 +1,7 @@
+A build cache stores the outputs of build steps so that a later build with
+the same declared inputs can reuse them instead of running the step again.
+The cache is keyed by a hash of everything the step declares: its command
+line, its input files, its environment allow-list and its toolchain. The
+outputs are stored as immutable blobs addressed by the hash of their bytes.
+A build cache stores the outputs of build steps so that a later build with
+the same declared inputs can reuse them instead of running the step again.

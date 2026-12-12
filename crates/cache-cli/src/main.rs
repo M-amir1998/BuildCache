@@ -15,6 +15,8 @@ use cache_core::{ActionKey, ActionResult, Digest, DigestHasher, Namespace};
 use clap::{Parser, Subcommand};
 use serde_json::json;
 
+mod run_cmd;
+
 #[derive(Parser, Debug)]
 #[command(
     name = "buildcache",
@@ -65,6 +67,25 @@ enum Cmd {
     Action {
         #[command(subcommand)]
         cmd: ActionCmd,
+    },
+    /// Compute the action key for a run config.
+    Key {
+        #[arg(long, default_value = "buildcache.toml")]
+        config: PathBuf,
+        /// List the non-secret identity components.
+        #[arg(long)]
+        explain: bool,
+    },
+    /// Run a configured build step through the cache.
+    Run {
+        #[arg(long, default_value = "buildcache.toml")]
+        config: PathBuf,
+        /// Fail instead of building locally when the cache is unavailable.
+        #[arg(long)]
+        strict: bool,
+        /// Never upload results (read-only use, e.g. untrusted pull requests).
+        #[arg(long)]
+        no_upload: bool,
     },
     /// Server statistics (admin scope).
     Stats,
@@ -246,6 +267,18 @@ async fn dispatch(cli: Cli) -> Result<u8, Failure> {
             init_logging(false, "warn");
             let c = g.client(None, None)?;
             action(&g, &c, cmd).await
+        }
+        Cmd::Key { config, explain } => {
+            init_logging(false, "warn");
+            run_cmd::key(&g, &config, explain).await
+        }
+        Cmd::Run {
+            config,
+            strict,
+            no_upload,
+        } => {
+            init_logging(false, "warn");
+            run_cmd::run(&g, &config, strict, no_upload).await
         }
         Cmd::Stats => {
             init_logging(false, "warn");

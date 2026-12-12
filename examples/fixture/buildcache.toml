@@ -1,0 +1,21 @@
+# Cached build step for the demo fixture: compile a small Rust program.
+# The workspace root is this file's directory. `{exe}` expands to ".exe" on
+# Windows and to nothing elsewhere.
+
+[server]
+namespace = "main"
+# url = "http://127.0.0.1:8080"   # or pass --server / set BUILDCACHE_SERVER
+
+[action]
+argv = [
+  "rustc", "--edition=2021", "--crate-name", "fixture",
+  "-C", "opt-level=3", "-C", "debuginfo=0", "-C", "strip=symbols",
+  "-o", "out/fixture{exe}", "src/main.rs",
+]
+inputs = ["src"]
+outputs = ["out/fixture{exe}"]
+# Allow-listed environment variables; set values are hashed into the key.
+env = ["FIXTURE_VARIANT"]
+
+[action.toolchain]
+rustc = ["rustc", "-vV"]
