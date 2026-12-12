@@ -2,7 +2,11 @@
 
 Resume procedure: read `PROJECT_STATUS.md`, run `git status` and `git log --oneline -5`, compare with `git ls-remote origin main`, then run `scripts/ci.ps1 -Quick` (or `scripts/ci.sh --quick`).
 
-Next smallest task: milestone 13 — documentation and visuals (P1 target): README rewritten around a first-screen summary, quickstart, architecture diagram and the benchmark plots; docs/architecture.md (components, request and storage paths, trust boundaries), docs/security.md and SECURITY.md (threat model, token handling, known limits such as plain HTTP and undrained 401/403 bodies), docs/runbook.md (full disk, corrupt blob, database locked, slow upload, expired token, GC backlog, backup and rebuild; cache loss versus loss of authoritative release artifacts), ADRs for the main decisions, CONTRIBUTING.md, docs/interview-guide.md, and docs/assets/manifest.json recording how each asset was produced. Check the README in a browser-like renderer before claiming the visuals work.
+Next smallest task: milestone 15 — release readiness. Run every applicable check (`scripts/ci.sh` and `scripts/ci.ps1` in full), confirm a clean tree, test the README quickstart from a fresh clone, give CHANGELOG.md a version section with the exact verification commands, and tag `v0.1.0` only if the P0 and P1 acceptance criteria hold (fresh-clone build, tests, demo, no leaked secrets, measured benchmarks, local CI, documentation). Report what is supplied but unexecuted (Jenkins, Docker, cargo-deny) rather than counting it as passed.
+
+Milestone 14 (optional external cache adapter, P2) is skipped: the project plan allows it only with compatibility tested against a real external client, and neither Bazel nor another REAPI client is available here. An untested adapter would be scaffolding, and scaffolding is not to be labelled done.
+
+Docs and visuals: regenerate diagrams with `python scripts/draw_diagrams.py` and charts with `python scripts/plot_bench.py`, then update the hashes in docs/assets/manifest.json. Check how the README renders on github.com after the next push.
 
 CI: `scripts/ci.sh` / `scripts/ci.ps1` (steps in docs/ci.md). The Jenkinsfile, Dockerfile, compose.yaml and deny.toml have never been executed: run them when a controller, Docker daemon or cargo-deny is available, and record the result.
 

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 806" width="920" height="806" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="title">Cache miss and cache hit, message by message</title>
+<desc id="desc">Miss: buildcache run asks the server for the action key and gets 404, runs the build, uploads each output the server lacks (HEAD, then PUT; the server stages, hashes, fsyncs, renames and commits), then publishes the manifest (201, or 409 if the key already maps to a different manifest). Hit: the lookup returns the manifest, each blob is pinned and streamed, and the client verifies SHA-256 and size before moving outputs into place.</desc>
+<style>
+.bg { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+.card { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+.inner { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.25; }
+.key { fill: #f6f8fa; stroke: #1f6fd1; stroke-width: 2; }
+.hit { fill: #f6f8fa; stroke: #0b8a68; stroke-width: 2; }
+.miss { fill: #fff7f2; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 7 4; }
+.zone { fill: none; stroke: #8c959f; stroke-width: 1.25; stroke-dasharray: 7 5; }
+.frame-hit { fill: none; stroke: #0b8a68; stroke-width: 1.5; }
+.frame-miss { fill: none; stroke: #d65a14; stroke-width: 1.5; }
+.tab { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+.h { fill: #191919; font-size: 17px; font-weight: 600; }
+.h2 { fill: #191919; font-size: 15px; font-weight: 600; }
+.b { fill: #57606a; font-size: 14px; }
+.l { fill: #191919; font-size: 13px; }
+.s { fill: #57606a; font-size: 13px; }
+.m { fill: #57606a; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; font-size: 12.5px; }
+.ln { fill: none; stroke: #57606a; stroke-width: 1.5; }
+.ln-dash { fill: none; stroke: #57606a; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ln-hit { fill: none; stroke: #0b8a68; stroke-width: 2.5; }
+.ln-miss { fill: none; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 6 4; }
+.life { fill: none; stroke: #afb8c1; stroke-width: 1.25; stroke-dasharray: 3 4; }
+.ah-n { fill: #57606a; }
+.ah-hit { fill: #0b8a68; }
+.ah-miss { fill: #d65a14; }
+@media (prefers-color-scheme: dark) {
+  .bg { fill: #0d1117; stroke: #30363d; }
+  .card, .key, .hit, .tab { fill: #161b22; }
+  .card, .tab { stroke: #3d444d; }
+  .inner { fill: #0d1117; stroke: #3d444d; }
+  .key { stroke: #58a6ff; }
+  .hit, .frame-hit, .ln-hit { stroke: #3fcf9e; }
+  .miss { fill: #21160f; stroke: #ff9357; }
+  .frame-miss, .ln-miss { stroke: #ff9357; }
+  .zone { stroke: #6e7681; }
+  .h, .h2, .l { fill: #e6edf3; }
+  .b, .s, .m { fill: #9198a1; }
+  .ln, .ln-dash { stroke: #9198a1; }
+  .life { stroke: #484f58; }
+  .ah-n { fill: #9198a1; }
+  .ah-hit { fill: #3fcf9e; }
+  .ah-miss { fill: #ff9357; }
+}
+</style>
+<defs><marker id="ah-n" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-n"/></marker><marker id="ah-hit" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-hit"/></marker><marker id="ah-miss" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-miss"/></marker></defs>
+<rect x="0.5" y="0.5" width="919" height="805" rx="12" class="bg"/>
+<rect x="80" y="22" width="200" height="54" rx="10" class="card"/>
+<text x="180" y="46" class="h2" text-anchor="middle">buildcache run</text>
+<text x="180" y="66" class="m" text-anchor="middle">client</text>
+<path d="M180 76 L180 790" class="life"/>
+<rect x="400" y="22" width="200" height="54" rx="10" class="card"/>
+<text x="500" y="46" class="h2" text-anchor="middle">buildcache serve</text>
+<text x="500" y="66" class="m" text-anchor="middle">server</text>
+<path d="M500 76 L500 790" class="life"/>
+<rect x="680" y="22" width="200" height="54" rx="10" class="card"/>
+<text x="780" y="46" class="h2" text-anchor="middle">Store</text>
+<text x="780" y="66" class="m" text-anchor="middle">files + SQLite</text>
+<path d="M780 76 L780 790" class="life"/>
+<rect x="20" y="100" width="880" height="405" rx="10" class="frame-miss"/>
+<rect x="20" y="100" width="182" height="26" rx="6" class="tab"/>
+<text x="32" y="118" class="h2">Miss: first build</text>
+<path d="M180 150 L498 150" class="ln" marker-end="url(#ah-n)"/>
+<text x="340" y="142" class="l" text-anchor="middle">GET actions/{key}</text>
+<path d="M500 180 L182 180" class="ln-miss" marker-end="url(#ah-miss)"/>
+<text x="340" y="172" class="l" text-anchor="middle">404 not found</text>
+<rect x="30" y="198" width="300" height="56" rx="8" class="miss"/>
+<text x="180" y="222" class="l" text-anchor="middle">run the build locally, then check</text>
+<text x="180" y="241" class="l" text-anchor="middle">every declared output exists</text>
+<path d="M180 276 L498 276" class="ln" marker-end="url(#ah-n)"/>
+<text x="340" y="268" class="l" text-anchor="middle">HEAD blobs/{hash}/{size}</text>
+<path d="M500 306 L182 306" class="ln-dash" marker-end="url(#ah-n)"/>
+<text x="340" y="298" class="l" text-anchor="middle">404 (absent)</text>
+<path d="M180 336 L498 336" class="ln" marker-end="url(#ah-n)"/>
+<text x="340" y="328" class="l" text-anchor="middle">PUT blob, streamed</text>
+<path d="M500 366 L778 366" class="ln" marker-end="url(#ah-n)"/>
+<text x="640" y="358" class="l" text-anchor="middle">stage, hash, fsync, rename, commit</text>
+<path d="M500 396 L182 396" class="ln-dash" marker-end="url(#ah-n)"/>
+<text x="340" y="388" class="l" text-anchor="middle">201 created</text>
+<path d="M180 426 L498 426" class="ln" marker-end="url(#ah-n)"/>
+<text x="340" y="418" class="l" text-anchor="middle">PUT actions/{key} manifest</text>
+<path d="M500 456 L778 456" class="ln" marker-end="url(#ah-n)"/>
+<text x="640" y="448" class="l" text-anchor="middle">check its blobs exist, insert row</text>
+<path d="M500 486 L182 486" class="ln-dash" marker-end="url(#ah-n)"/>
+<text x="340" y="478" class="l" text-anchor="middle">201, or 409 on a different manifest</text>
+<rect x="20" y="525" width="880" height="257" rx="10" class="frame-hit"/>
+<rect x="20" y="525" width="182" height="26" rx="6" class="tab"/>
+<text x="32" y="543" class="h2">Hit: same inputs</text>
+<path d="M180 575 L498 575" class="ln" marker-end="url(#ah-n)"/>
+<text x="340" y="567" class="l" text-anchor="middle">GET actions/{key}</text>
+<path d="M500 605 L182 605" class="ln-hit" marker-end="url(#ah-hit)"/>
+<text x="340" y="597" class="l" text-anchor="middle">200 manifest</text>
+<path d="M180 635 L498 635" class="ln" marker-end="url(#ah-n)"/>
+<text x="340" y="627" class="l" text-anchor="middle">GET blobs/{hash}/{size}</text>
+<path d="M500 665 L778 665" class="ln" marker-end="url(#ah-n)"/>
+<text x="640" y="657" class="l" text-anchor="middle">pin the blob, stream the file</text>
+<path d="M500 695 L182 695" class="ln-hit" marker-end="url(#ah-hit)"/>
+<text x="340" y="687" class="l" text-anchor="middle">200 bytes</text>
+<rect x="30" y="714" width="300" height="56" rx="8" class="hit"/>
+<text x="180" y="738" class="l" text-anchor="middle">verify SHA-256 and size in staging,</text>
+<text x="180" y="757" class="l" text-anchor="middle">then move outputs into place</text>
+</svg>

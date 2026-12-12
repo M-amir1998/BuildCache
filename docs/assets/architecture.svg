@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 514" width="1000" height="514" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="title">BuildCache components and trust boundaries</title>
+<desc id="desc">Left, the client side: the buildcache command line (cache-cli and cache-client) computes action keys, verifies every download and drives the build in the workspace. Middle: HTTP with a bearer token, loopback by default and without TLS. Right, the server host: buildcache serve (cache-server) handles auth, admission limits, metrics and GC, and the store (cache-storage) keeps CAS files and SQLite metadata. Bottom: cache-core, shared by both sides. The server re-hashes every upload; write access is the trust boundary.</desc>
+<style>
+.bg { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+.card { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+.inner { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.25; }
+.key { fill: #f6f8fa; stroke: #1f6fd1; stroke-width: 2; }
+.hit { fill: #f6f8fa; stroke: #0b8a68; stroke-width: 2; }
+.miss { fill: #fff7f2; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 7 4; }
+.zone { fill: none; stroke: #8c959f; stroke-width: 1.25; stroke-dasharray: 7 5; }
+.frame-hit { fill: none; stroke: #0b8a68; stroke-width: 1.5; }
+.frame-miss { fill: none; stroke: #d65a14; stroke-width: 1.5; }
+.tab { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+.h { fill: #191919; font-size: 17px; font-weight: 600; }
+.h2 { fill: #191919; font-size: 15px; font-weight: 600; }
+.b { fill: #57606a; font-size: 14px; }
+.l { fill: #191919; font-size: 13px; }
+.s { fill: #57606a; font-size: 13px; }
+.m { fill: #57606a; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; font-size: 12.5px; }
+.ln { fill: none; stroke: #57606a; stroke-width: 1.5; }
+.ln-dash { fill: none; stroke: #57606a; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ln-hit { fill: none; stroke: #0b8a68; stroke-width: 2.5; }
+.ln-miss { fill: none; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 6 4; }
+.life { fill: none; stroke: #afb8c1; stroke-width: 1.25; stroke-dasharray: 3 4; }
+.ah-n { fill: #57606a; }
+.ah-hit { fill: #0b8a68; }
+.ah-miss { fill: #d65a14; }
+@media (prefers-color-scheme: dark) {
+  .bg { fill: #0d1117; stroke: #30363d; }
+  .card, .key, .hit, .tab { fill: #161b22; }
+  .card, .tab { stroke: #3d444d; }
+  .inner { fill: #0d1117; stroke: #3d444d; }
+  .key { stroke: #58a6ff; }
+  .hit, .frame-hit, .ln-hit { stroke: #3fcf9e; }
+  .miss { fill: #21160f; stroke: #ff9357; }
+  .frame-miss, .ln-miss { stroke: #ff9357; }
+  .zone { stroke: #6e7681; }
+  .h, .h2, .l { fill: #e6edf3; }
+  .b, .s, .m { fill: #9198a1; }
+  .ln, .ln-dash { stroke: #9198a1; }
+  .life { stroke: #484f58; }
+  .ah-n { fill: #9198a1; }
+  .ah-hit { fill: #3fcf9e; }
+  .ah-miss { fill: #ff9357; }
+}
+</style>
+<defs><marker id="ah-n" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-n"/></marker><marker id="ah-hit" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-hit"/></marker><marker id="ah-miss" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-miss"/></marker></defs>
+<rect x="0.5" y="0.5" width="999" height="513" rx="12" class="bg"/>
+<rect x="20" y="20" width="380" height="400" rx="14" class="zone"/>
+<text x="40" y="48" class="s">Client: build machine or CI agent</text>
+<rect x="600" y="20" width="380" height="400" rx="14" class="zone"/>
+<text x="620" y="48" class="s">Server host</text>
+<rect x="50" y="70" width="320" height="140" rx="10" class="key"/>
+<text x="210" y="102" class="h" text-anchor="middle">buildcache run · put · get</text>
+<text x="210" y="123" class="m" text-anchor="middle">cache-cli + cache-client</text>
+<text x="210" y="148" class="b" text-anchor="middle">computes action keys</text>
+<text x="210" y="168" class="b" text-anchor="middle">verifies every download</text>
+<text x="210" y="188" class="b" text-anchor="middle">retries only retryable errors</text>
+<rect x="50" y="260" width="320" height="140" rx="10" class="card"/>
+<text x="210" y="292" class="h" text-anchor="middle">Workspace</text>
+<text x="210" y="317" class="b" text-anchor="middle">declared inputs are hashed</text>
+<text x="210" y="337" class="b" text-anchor="middle">the build command runs on a miss</text>
+<text x="210" y="357" class="b" text-anchor="middle">outputs restored on a hit</text>
+<path d="M160 212 L160 258" class="ln" marker-end="url(#ah-n)" marker-start="url(#ah-n)"/>
+<text x="172" y="240" class="s">hash inputs · restore outputs</text>
+<rect x="630" y="70" width="320" height="140" rx="10" class="card"/>
+<text x="790" y="102" class="h" text-anchor="middle">buildcache serve</text>
+<text x="790" y="123" class="m" text-anchor="middle">cache-server</text>
+<text x="790" y="148" class="b" text-anchor="middle">bearer token per namespace</text>
+<text x="790" y="168" class="b" text-anchor="middle">admission limits, 503 + Retry-After</text>
+<text x="790" y="188" class="b" text-anchor="middle">metrics · access log · GC · scrub</text>
+<rect x="630" y="260" width="320" height="140" rx="10" class="card"/>
+<text x="650" y="288" class="h">Store</text>
+<text x="930" y="288" class="m" text-anchor="end">cache-storage</text>
+<rect x="645" y="304" width="140" height="82" rx="8" class="inner"/>
+<text x="715" y="328" class="h2" text-anchor="middle">CAS files</text>
+<text x="715" y="350" class="m" text-anchor="middle">cas/&lt;ns&gt;/…/&lt;hash&gt;</text>
+<text x="715" y="372" class="s" text-anchor="middle">one copy per ns</text>
+<rect x="795" y="304" width="140" height="82" rx="8" class="inner"/>
+<text x="865" y="328" class="h2" text-anchor="middle">SQLite (WAL)</text>
+<text x="865" y="350" class="s" text-anchor="middle">blob, action and</text>
+<text x="865" y="370" class="s" text-anchor="middle">namespace rows</text>
+<path d="M790 212 L790 258" class="ln" marker-end="url(#ah-n)" marker-start="url(#ah-n)"/>
+<text x="802" y="240" class="s">bounded blocking pool</text>
+<path d="M370 125 L628 125" class="ln" marker-end="url(#ah-n)"/>
+<path d="M630 165 L372 165" class="ln" marker-end="url(#ah-n)"/>
+<text x="500" y="115" class="l" text-anchor="middle">HTTP + bearer token</text>
+<text x="500" y="186" class="s" text-anchor="middle">verified blobs, manifests</text>
+<text x="500" y="206" class="s" text-anchor="middle">loopback by default, no TLS</text>
+<text x="500" y="284" class="s" text-anchor="middle">The server re-hashes</text>
+<text x="500" y="304" class="s" text-anchor="middle">every upload and checks</text>
+<text x="500" y="324" class="s" text-anchor="middle">that a manifest&#x27;s blobs</text>
+<text x="500" y="344" class="s" text-anchor="middle">exist. Write access is</text>
+<text x="500" y="364" class="s" text-anchor="middle">the trust boundary.</text>
+<rect x="20" y="440" width="960" height="52" rx="10" class="card"/>
+<text x="44" y="472" class="m">cache-core</text>
+<text x="140" y="472" class="b">digests, action keys, canonical manifests and protocol types; no I/O; used by both sides</text>
+</svg>

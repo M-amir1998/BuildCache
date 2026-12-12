@@ -28,3 +28,6 @@ All notable changes are recorded here. The project has not published a release y
 - Multi-stage `Dockerfile` (non-root uid 10001, data volume, healthcheck, loopback-only default) and `compose.yaml` (token auth from Docker secrets, published on 127.0.0.1, read-only root filesystem). Supplied, not built.
 - `deny.toml` for cargo-deny with a licence list derived from the locked dependency tree. Supplied, not run.
 - Tests validate the shipped server configurations; shell scripts are tracked as executable.
+- README rewritten as a landing page: hero diagram, quickstart, measured demo, feature status, guarantees and limitations, benchmark charts, trust model, CI, references.
+- New documents: architecture (components, hit and miss paths, blob lifecycle, lock order, trust boundaries, roadmap), security model and SECURITY.md, operations runbook, eight architecture decision records, interview guide, CONTRIBUTING.md.
+- `scripts/draw_diagrams.py` generates the hero, architecture and sequence diagrams (light and dark aware); docs/assets/manifest.json records the command, data, seed and hash of every graphic.

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 292" width="1000" height="292" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="title">How BuildCache serves a build step</title>
+<desc id="desc">The build step&#x27;s inputs are hashed into an action key. On a hit the action cache returns the manifest, its blobs are downloaded from the content-addressed blob store, verified and moved into place. On a miss the build runs locally and its outputs and manifest are uploaded for the next build.</desc>
+<style>
+.bg { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+.card { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1.5; }
+.inner { fill: #ffffff; stroke: #d0d7de; stroke-width: 1.25; }
+.key { fill: #f6f8fa; stroke: #1f6fd1; stroke-width: 2; }
+.hit { fill: #f6f8fa; stroke: #0b8a68; stroke-width: 2; }
+.miss { fill: #fff7f2; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 7 4; }
+.zone { fill: none; stroke: #8c959f; stroke-width: 1.25; stroke-dasharray: 7 5; }
+.frame-hit { fill: none; stroke: #0b8a68; stroke-width: 1.5; }
+.frame-miss { fill: none; stroke: #d65a14; stroke-width: 1.5; }
+.tab { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+.h { fill: #191919; font-size: 17px; font-weight: 600; }
+.h2 { fill: #191919; font-size: 15px; font-weight: 600; }
+.b { fill: #57606a; font-size: 14px; }
+.l { fill: #191919; font-size: 13px; }
+.s { fill: #57606a; font-size: 13px; }
+.m { fill: #57606a; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; font-size: 12.5px; }
+.ln { fill: none; stroke: #57606a; stroke-width: 1.5; }
+.ln-dash { fill: none; stroke: #57606a; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.ln-hit { fill: none; stroke: #0b8a68; stroke-width: 2.5; }
+.ln-miss { fill: none; stroke: #d65a14; stroke-width: 2; stroke-dasharray: 6 4; }
+.life { fill: none; stroke: #afb8c1; stroke-width: 1.25; stroke-dasharray: 3 4; }
+.ah-n { fill: #57606a; }
+.ah-hit { fill: #0b8a68; }
+.ah-miss { fill: #d65a14; }
+@media (prefers-color-scheme: dark) {
+  .bg { fill: #0d1117; stroke: #30363d; }
+  .card, .key, .hit, .tab { fill: #161b22; }
+  .card, .tab { stroke: #3d444d; }
+  .inner { fill: #0d1117; stroke: #3d444d; }
+  .key { stroke: #58a6ff; }
+  .hit, .frame-hit, .ln-hit { stroke: #3fcf9e; }
+  .miss { fill: #21160f; stroke: #ff9357; }
+  .frame-miss, .ln-miss { stroke: #ff9357; }
+  .zone { stroke: #6e7681; }
+  .h, .h2, .l { fill: #e6edf3; }
+  .b, .s, .m { fill: #9198a1; }
+  .ln, .ln-dash { stroke: #9198a1; }
+  .life { stroke: #484f58; }
+  .ah-n { fill: #9198a1; }
+  .ah-hit { fill: #3fcf9e; }
+  .ah-miss { fill: #ff9357; }
+}
+</style>
+<defs><marker id="ah-n" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-n"/></marker><marker id="ah-hit" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-hit"/></marker><marker id="ah-miss" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="ah-miss"/></marker></defs>
+<rect x="0.5" y="0.5" width="999" height="291" rx="12" class="bg"/>
+<rect x="24" y="52" width="152" height="118" rx="10" class="card"/>
+<text x="100" y="84" class="h" text-anchor="middle">Build step</text>
+<text x="100" y="109" class="b" text-anchor="middle">inputs, toolchain,</text>
+<text x="100" y="129" class="b" text-anchor="middle">env, command</text>
+<rect x="224" y="52" width="152" height="118" rx="10" class="key"/>
+<text x="300" y="84" class="h" text-anchor="middle">Action key</text>
+<text x="300" y="109" class="b" text-anchor="middle">SHA-256 of the</text>
+<text x="300" y="129" class="b" text-anchor="middle">canonical spec</text>
+<rect x="424" y="52" width="152" height="118" rx="10" class="card"/>
+<text x="500" y="84" class="h" text-anchor="middle">Action cache</text>
+<text x="500" y="109" class="b" text-anchor="middle">key → manifest,</text>
+<text x="500" y="129" class="b" text-anchor="middle">never overwritten</text>
+<rect x="624" y="52" width="152" height="118" rx="10" class="card"/>
+<text x="700" y="84" class="h" text-anchor="middle">Blob store</text>
+<text x="700" y="109" class="b" text-anchor="middle">addressed by</text>
+<text x="700" y="129" class="b" text-anchor="middle">SHA-256 + size</text>
+<rect x="824" y="52" width="152" height="118" rx="10" class="hit"/>
+<text x="900" y="84" class="h" text-anchor="middle">Restore</text>
+<text x="900" y="109" class="b" text-anchor="middle">verify each blob,</text>
+<text x="900" y="129" class="b" text-anchor="middle">then move it</text>
+<text x="900" y="149" class="b" text-anchor="middle">into place</text>
+<path d="M176 111 L222 111" class="ln" marker-end="url(#ah-n)"/>
+<path d="M376 111 L422 111" class="ln-hit" marker-end="url(#ah-hit)"/>
+<path d="M576 111 L622 111" class="ln-hit" marker-end="url(#ah-hit)"/>
+<path d="M776 111 L822 111" class="ln-hit" marker-end="url(#ah-hit)"/>
+<rect x="224" y="222" width="552" height="50" rx="10" class="miss"/>
+<text x="500" y="253" class="l" text-anchor="middle">Miss: run the build locally, then upload its outputs and manifest</text>
+<path d="M458 170 L458 220" class="ln-miss" marker-end="url(#ah-miss)"/>
+<text x="466" y="202" class="s">404</text>
+<path d="M542 222 L542 172" class="ln-miss" marker-end="url(#ah-miss)"/>
+<text x="550" y="202" class="s">manifest</text>
+<path d="M700 222 L700 172" class="ln-miss" marker-end="url(#ah-miss)"/>
+<text x="708" y="202" class="s">outputs</text>
+<path d="M24 24 L52 24" class="ln-hit"/>
+<text x="60" y="28" class="s">hit</text>
+<path d="M100 24 L128 24" class="ln-miss"/>
+<text x="136" y="28" class="s">miss</text>
+</svg>
