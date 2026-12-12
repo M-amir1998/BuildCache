@@ -176,6 +176,7 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -186,6 +187,7 @@ name = "cache-client"
 version = "0.1.0"
 dependencies = [
  "cache-core",
+ "cache-server",
  "futures-util",
  "reqwest",
  "serde",
@@ -193,6 +195,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-util",
  "toml",
  "tracing",
 ]

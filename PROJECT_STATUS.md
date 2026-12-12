@@ -23,7 +23,7 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 3 | Durable CAS blob store | implemented, tested |
 | 4 | Transactional action manifests | implemented, tested |
 | 5 | Bounded HTTP API | implemented, tested |
-| 6 | Verified client and CLI | planned |
+| 6 | Verified client and CLI | implemented, tested |
 | 7 | Cold/warm build demo (P0 gate) | planned |
 | 8 | Quotas and safe GC | planned |
 | 9 | Recovery and race tests | planned |
@@ -38,6 +38,7 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 - `cargo test -p cache-core` — 27 passed (digest vectors, path policy, manifests, action keys, property tests).
 - `cargo test -p cache-storage` — 25 passed (round trip, empty blob, mismatch, duplicate, isolation, quotas, reopen + lock, schema refusal, temp cleanup, orphan adoption, repair, 32-way same-digest race, 300 concurrent uploads, cancellation; action reference checks, idempotent republish, 409 conflicts, 16-way publisher race, namespace scoping, TTL with controlled clock, broken-entry invalidation, FK protection, reopen).
 - `cargo test -p cache-server` — 11 passed (health/ready, blob PUT/HEAD/GET, digest and size errors, action lifecycle incl. 422/409/413, token scopes and 401/403, metrics gating, overload 503 + Retry-After, transfer deadline, graceful drain + lock release, config fail-closed, 200-request mixed concurrency).
+- `cargo test -p cache-client` — 6 passed (verified upload/download, server-side corruption detected with no file written, conflicts not retried, unreachable server bounded by deadline, URL validation); `cargo test -p cache-cli` — 2 passed (put/get/digest/action exit codes 0/2/3/4).
 
 ## Decisions made without user guidance
 
