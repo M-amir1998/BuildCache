@@ -62,6 +62,11 @@ profile = "release"
 
 Behaviour:
 
+- The command's **stdout is forwarded to stderr**, so stdout carries only the
+  adapter's report. A relative program path that contains `/`
+  (`out/tool{exe}`) is resolved against the action's working directory.
+  `clean_env` is part of the key.
+
 - **Hit:** every output is downloaded into a private
   `.buildcache-staging-*` directory inside the workspace, verified against
   its digest, then moved into place. Only exactly the declared outputs are

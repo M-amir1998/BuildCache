@@ -47,6 +47,19 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("--write") => {
+            // Generator stage: print the report and also write it to a file.
+            let Some(path) = std::env::args().nth(2) else {
+                eprintln!("usage: fixture --write <path>");
+                std::process::exit(2);
+            };
+            let text: String = report().into_iter().map(|l| l + "\n").collect();
+            print!("{text}");
+            if let Err(e) = std::fs::write(&path, text) {
+                eprintln!("cannot write {path}: {e}");
+                std::process::exit(1);
+            }
+        }
         _ => {
             for line in report() {
                 println!("{line}");

@@ -160,6 +160,14 @@ pub async fn prepare(config_path: &Path) -> Result<PreparedAction, RunError> {
     for (name, cmd) in &a.toolchain {
         toolchain.insert(name.clone(), fingerprint_tool(name, cmd, &workspace).await?);
     }
+    if let Some(k) = a.config.keys().find(|k| k.starts_with("run.")) {
+        return Err(RunError::Config(format!(
+            "config key {k:?} uses the reserved prefix \"run.\""
+        )));
+    }
+    let mut config = a.config.clone();
+    // The adapter's own execution settings are key material too.
+    config.insert("run.clean_env".into(), a.clean_env.to_string());
     let mut env = BTreeMap::new();
     for name in &a.env {
         if let Ok(v) = std::env::var(name) {
@@ -175,7 +183,7 @@ pub async fn prepare(config_path: &Path) -> Result<PreparedAction, RunError> {
         working_dir: working_dir.clone(),
         env,
         toolchain,
-        config: a.config.clone(),
+        config,
         inputs,
         outputs,
     };
@@ -595,10 +603,20 @@ async fn run_command(prep: &PreparedAction) -> Result<std::process::ExitStatus, 
         .argv
         .split_first()
         .ok_or_else(|| RunError::Config("empty argv".into()))?;
-    let mut cmd = tokio::process::Command::new(prog);
+    // A program given as a relative path with a separator ("out/tool") is
+    // resolved against the action's working directory, not ours.
+    let program = if prog.contains('/') && Path::new(prog).is_relative() {
+        prep.cwd.join(prog.split('/').collect::<PathBuf>())
+    } else {
+        PathBuf::from(prog)
+    };
+    let mut cmd = tokio::process::Command::new(&program);
+    // stdout is reserved for the adapter's own report (`--json`), so the
+    // build's stdout is forwarded to stderr.
     cmd.args(args)
         .current_dir(&prep.cwd)
-        .stdin(std::process::Stdio::null());
+        .stdin(std::process::Stdio::null())
+        .stdout(std::io::stderr());
     if prep.clean_env {
         cmd.env_clear();
         for base in [

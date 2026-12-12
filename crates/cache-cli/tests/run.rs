@@ -16,11 +16,9 @@ fn fixture_dir() -> PathBuf {
 fn workspace(base: &Path, name: &str) -> PathBuf {
     let ws = base.join(name);
     std::fs::create_dir_all(ws.join("src")).unwrap();
-    std::fs::copy(
-        fixture_dir().join("buildcache.toml"),
-        ws.join("buildcache.toml"),
-    )
-    .unwrap();
+    for cfg in ["buildcache.toml", "report.toml"] {
+        std::fs::copy(fixture_dir().join(cfg), ws.join(cfg)).unwrap();
+    }
     for e in std::fs::read_dir(fixture_dir().join("src")).unwrap() {
         let e = e.unwrap();
         std::fs::copy(e.path(), ws.join("src").join(e.file_name())).unwrap();
@@ -41,6 +39,10 @@ fn self_test(ws: &Path) {
 }
 
 fn buildcache(server: Option<&str>, args: &[&str], ws: &Path) -> (i32, String, String) {
+    buildcache_cfg(server, args, &ws.join("buildcache.toml"))
+}
+
+fn buildcache_cfg(server: Option<&str>, args: &[&str], config: &Path) -> (i32, String, String) {
     let mut c = Command::new(env!("CARGO_BIN_EXE_buildcache"));
     c.env_remove("BUILDCACHE_SERVER")
         .env_remove("BUILDCACHE_NAMESPACE")
@@ -49,10 +51,7 @@ fn buildcache(server: Option<&str>, args: &[&str], ws: &Path) -> (i32, String, S
     if let Some(s) = server {
         c.args(["--server", s]);
     }
-    c.arg("--json")
-        .args(args)
-        .arg("--config")
-        .arg(ws.join("buildcache.toml"));
+    c.arg("--json").args(args).arg("--config").arg(config);
     let out = c.output().unwrap();
     (
         out.status.code().unwrap_or(-1),
@@ -62,9 +61,13 @@ fn buildcache(server: Option<&str>, args: &[&str], ws: &Path) -> (i32, String, S
 }
 
 fn run(server: Option<&str>, ws: &Path, extra: &[&str]) -> (i32, RunReport) {
+    run_cfg(server, &ws.join("buildcache.toml"), extra)
+}
+
+fn run_cfg(server: Option<&str>, config: &Path, extra: &[&str]) -> (i32, RunReport) {
     let mut args = vec!["run"];
     args.extend_from_slice(extra);
-    let (code, out, err) = buildcache(server, &args, ws);
+    let (code, out, err) = buildcache_cfg(server, &args, config);
     let report: RunReport = serde_json::from_str(out.trim())
         .unwrap_or_else(|e| panic!("bad report ({e}); exit {code}; stdout {out}; stderr {err}"));
     (code, report)
@@ -116,6 +119,20 @@ async fn cold_warm_change_and_failure_paths() {
         "staging directory cleaned up"
     );
 
+    // Second stage: the compiled program is the generator. It prints to
+    // stdout, which must not corrupt the JSON report, and its output is
+    // checked against an independent run of the same binary.
+    let expected = Command::new(exe(&ws1)).output().unwrap().stdout;
+    let (code, r) = run_cfg(s, &ws1.join("report.toml"), &[]);
+    assert_eq!(
+        (code, r.result.as_str(), r.published.as_str()),
+        (0, "miss", "created")
+    );
+    assert_eq!(std::fs::read(ws1.join("out/report.txt")).unwrap(), expected);
+    let (_, r) = run_cfg(s, &ws2.join("report.toml"), &[]);
+    assert_eq!(r.result, "hit", "same binary bytes => same stage-two key");
+    assert_eq!(std::fs::read(ws2.join("out/report.txt")).unwrap(), expected);
+
     // Warm again over an existing output.
     let (_, r) = run(s, &ws2, &[]);
     assert_eq!(r.result, "hit");
@@ -164,7 +181,7 @@ async fn cold_warm_change_and_failure_paths() {
     );
 
     let stats = srv.state.store.stats().await.unwrap();
-    assert_eq!(stats.actions, 2, "{stats:?}");
+    assert_eq!(stats.actions, 3, "{stats:?}");
     srv.shutdown().await.unwrap();
 }
 

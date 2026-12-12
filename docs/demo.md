@@ -45,6 +45,25 @@ How to read it:
 - Timings vary from run to run. Repeated, statistically summarised
   measurements are in [benchmarks.md](benchmarks.md).
 
+## Reproducibility of the fixture build
+
+The cached step is **not bit-reproducible** on Windows/MSVC: compiling
+identical sources in two directories produced executables with different
+SHA-256 values. The linker embeds the absolute path of the `.pdb` file, which
+is also written but not declared as an output. This does not affect
+correctness — a warm build restores the bytes the first builder produced,
+verified by digest. It does have two observable consequences:
+
+- If two cold builders race on the same key, the second publish is rejected
+  with `409 conflict`. The second builder keeps its own (equally valid)
+  output and reports a non-determinism warning.
+- Benchmarks of the cold path must use a fresh store per repetition.
+
+[`examples/fixture/report.toml`](../examples/fixture/report.toml) adds a
+second cached stage that uses the compiled program as a generator. Its key
+depends on the stage-one binary's digest, so it hits in another workspace
+only when that binary was itself restored from the cache.
+
 The same scenarios are automated in
 [`crates/cache-cli/tests/run.rs`](../crates/cache-cli/tests/run.rs). Those
 tests also cover changed environment, failed builds, strict mode and

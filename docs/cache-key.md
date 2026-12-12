@@ -46,6 +46,13 @@ The cache can only be as correct as the declaration:
 4. **Secret-dependent builds are excluded from shared caches.** Hashing a
    secret in the key does not make the *outputs* safe to share.
 
+5. **Same key does not mean same bytes.** A compiler can produce different
+   bytes from identical declared inputs (for example MSVC embeds the absolute
+   `.pdb` path). The cache keeps whichever result was published first.
+
+The `run` adapter also adds its own execution settings to the key
+(`config.run.clean_env`); user config keys must not use the `run.` prefix.
+
 A non-deterministic command is detected rather than hidden: if two builders
 publish different outputs for the same key, the second publish is rejected
 with `409 conflict` instead of silently overwriting the first.

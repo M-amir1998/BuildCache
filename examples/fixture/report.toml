@@ -1,0 +1,7 @@
+# Second cached stage: run the compiled fixture as a generator that writes a
+# report file (and prints it to stdout). Its input is the stage-one binary.
+
+[action]
+argv = ["out/fixture{exe}", "--write", "out/report.txt"]
+inputs = ["out/fixture{exe}"]
+outputs = ["out/report.txt"]
