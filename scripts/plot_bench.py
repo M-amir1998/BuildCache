@@ -33,13 +33,14 @@ MARKERS = ["o", "s", "^"]
 TEXT = "#191919"
 TEXT_2 = "#666666"
 GRID = "#e6e6e6"
+REFERENCE = "#a3a3a3"  # neutral: a reference bar, not a data series
 SURFACE = "#ffffff"
 MIB = 1024 * 1024
 
 plt.rcParams.update(
     {
         "svg.hashsalt": "buildcache-bench",
-        "svg.fonttype": "none",
+        "svg.fonttype": "path",  # glyphs as paths: renders the same in every viewer
         "font.family": "sans-serif",
         "font.size": 10,
         "text.color": TEXT,
@@ -103,23 +104,30 @@ def save(fig, name):
 
 
 def plot_build(s):
-    modes = [("disabled", "Cache disabled"), ("cold", "Cold cache (miss + upload)"), ("warm", "Warm cache (verified hit)")]
-    rows = [(label, find(s["results"], "fixture_build", mode=m)["latency_ms"]["p50"]) for m, label in modes]
-    fig, ax = plt.subplots(figsize=(7.2, 2.6))
+    disabled = find(s["results"], "fixture_build", mode="disabled")
+    rows = [
+        # The compile step alone, as timed by the runner inside the
+        # cache-disabled run: the baseline without any cache machinery.
+        ("Compiler alone", disabled["extra"]["build_ms"], REFERENCE),
+        ("Cache disabled", disabled["latency_ms"]["p50"], SERIES[0]),
+        ("Cold cache (miss)", find(s["results"], "fixture_build", mode="cold")["latency_ms"]["p50"], SERIES[0]),
+        ("Warm cache (hit)", find(s["results"], "fixture_build", mode="warm")["latency_ms"]["p50"], SERIES[0]),
+    ]
+    fig, ax = plt.subplots(figsize=(7.2, 3.0))
     ys = list(range(len(rows)))[::-1]
-    for y, (label, d) in zip(ys, rows):
+    for y, (label, d, color) in zip(ys, rows):
         med, lo, hi = spread(d)
-        ax.barh(y, med, height=0.55, color=SERIES[0], zorder=2)
+        ax.barh(y, med, height=0.55, color=color, zorder=2)
         ax.errorbar(med, y, xerr=[[lo], [hi]], fmt="none", ecolor=TEXT, elinewidth=1, capsize=3, zorder=3)
         ax.text(med + hi + 12, y, f"{med:.0f} ms", va="center", fontsize=9, color=TEXT)
     ax.set_yticks(ys, [r[0] for r in rows])
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel("Wall-clock of `buildcache run` (ms)")
-    ax.set_xlim(0, max(spread(d)[0] + spread(d)[2] for _, d in rows) * 1.18)
-    ax.set_title("Example fixture build: cache disabled vs cold vs warm", loc="left", fontsize=11)
-    fig.subplots_adjust(left=0.28, right=0.97, top=0.85, bottom=0.3)
-    footer(fig, s, "examples/fixture, whole-process wall-clock")
+    ax.set_xlabel("Wall-clock (ms)")
+    ax.set_xlim(0, max(spread(d)[0] + spread(d)[2] for _, d, _ in rows) * 1.18)
+    fig.suptitle("Example fixture build time", x=0.01, ha="left", fontsize=11)
+    fig.subplots_adjust(left=0.2, right=0.97, top=0.87, bottom=0.26)
+    footer(fig, s, "examples/fixture; gray: the rustc step alone")
     save(fig, "bench-build.svg")
 
 

@@ -30,7 +30,8 @@ Only Windows is verified. Linux/POSIX code paths compile in principle but are **
 | 9 | Recovery and race tests | verified remotely | 325d10d |
 | 10 | Observability | verified remotely | 939bf44 |
 | 10a | GC re-eviction and early-reject drain fixes | verified remotely | 8d39bdd |
-| 11 | Benchmarks | tested | (this push: code commit + results commit) |
+| 11 | Benchmarks | verified remotely | cd61245, 259976e |
+| 11a | Benchmark baseline wording, CI smoke path | tested | (this commit) |
 | 12 | Jenkins and local CI parity | planned | |
 | 13 | Docs and visuals (P1) | planned | |
 

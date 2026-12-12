@@ -26,7 +26,7 @@ if [ "${1:-}" != "--quick" ]; then
   cargo build --release --locked -p cache-cli -p cache-bench
 
   step "benchmark smoke (not a measurement)"
-  target/release/buildcache-bench --quick --reps 1 --out bench-results/ci-smoke
+  target/release/buildcache-bench --quick --reps 1 --out target/bench-smoke
 fi
 
 step "secret scan"

@@ -5,7 +5,7 @@ These numbers describe this implementation on this machine. They are not a
 comparison with other caches and they do not predict performance over a real
 network.
 
-![Fixture build: cache disabled vs cold vs warm](assets/bench-build.svg)
+![Fixture build: compiler alone, cache disabled, cold and warm](assets/bench-build.svg)
 
 ## Reproduce
 
@@ -188,11 +188,19 @@ build, outside the timed region, and passed every time.
 | cold cache | miss | 504 (501–541) | 54 | 433 | 12.2 | 0.0 | 150 KiB |
 | warm cache | hit | 85 (79–87) | 57 | 0 | 0.0 | 8.1 | 150 KiB |
 
-- A warm hit takes 85 ms instead of 531 ms, **6.3× less wall-clock**. Most of
-  what is left is computing the action key, which runs the toolchain once to
-  identify it.
-- On a miss the cache adds a 12 ms upload. The cold and disabled ranges
-  overlap, so that overhead is smaller than the run-to-run variation here.
+"Cache disabled" is `buildcache run` with no server configured. It still
+computes the action key (55–67 ms) before it runs the compiler, so the
+baseline without any cache machinery is the compile step alone, as timed by
+the runner: 445 ms (443–463), the gray bar in the chart.
+
+- A warm hit takes 85 ms where the compile step alone takes 445 ms: **5.3×
+  less wall-clock** (6.3× against the runner without a server). Most of what
+  is left is computing the action key, which runs the toolchain once
+  (`rustc -vV`) to identify it.
+- A miss costs the key computation plus the upload. The cold run took
+  504 ms, about 60 ms more than the compile step alone (key 54 ms, upload
+  12 ms). Against the runner without a server, which computes the key as
+  well, the difference is smaller than the run-to-run variation.
 - The fixture is deliberately tiny. Larger compile steps save more per hit;
   larger outputs cost more to restore.
 

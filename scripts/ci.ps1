@@ -18,7 +18,7 @@ Invoke-Step 'tests' { cargo test --workspace --locked }
 if (-not $Quick) {
     Invoke-Step 'release build' { cargo build --release --locked -p cache-cli -p cache-bench }
     Invoke-Step 'benchmark smoke (not a measurement)' {
-        & .\target\release\buildcache-bench --quick --reps 1 --out bench-results\ci-smoke
+        & .\target\release\buildcache-bench --quick --reps 1 --out target\bench-smoke
     }
 }
 Invoke-Step 'secret scan' { & .\scripts\secret-scan.ps1 }
